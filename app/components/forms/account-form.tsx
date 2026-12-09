@@ -4,14 +4,16 @@ import { useAppData } from "~/hooks/use-app-data";
 import { fieldErrors, useFetcherToast } from "~/hooks/use-fetcher-toast";
 import { CURRENCIES, toMoneyString } from "~/lib/money";
 import { ACCOUNT_TYPES } from "~/lib/validation";
-import { ACCOUNT_TYPE_META, ColorPicker } from "../finance";
+import { ColorPicker } from "../finance";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { Field, Input, Select, Textarea } from "../ui/input";
+import { useT } from "~/hooks/use-i18n";
 
 export function AccountDialog({ open, onClose, account }: { open: boolean; onClose: () => void; account?: AccountRow | null }) {
   const { profile } = useAppData();
   const fetcher = useFetcher();
+  const t = useT();
   useFetcherToast(fetcher, () => onClose());
   const errors = fieldErrors(fetcher.data);
   const editing = !!account;
@@ -19,15 +21,15 @@ export function AccountDialog({ open, onClose, account }: { open: boolean; onClo
     <Dialog
       open={open}
       onClose={onClose}
-      title={editing ? "Edit account" : "New account"}
-      description="Balances are calculated from the opening balance plus all transactions."
+      title={editing ? t("accounts.form.editTitle") : t("accounts.form.newTitle")}
+      description={t("accounts.form.description")}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="account-form" loading={fetcher.state !== "idle"}>
-            {editing ? "Save changes" : "Create account"}
+            {editing ? t("common.saveChanges") : t("accounts.form.create")}
           </Button>
         </>
       }
@@ -35,24 +37,24 @@ export function AccountDialog({ open, onClose, account }: { open: boolean; onClo
       <fetcher.Form id="account-form" method="post" action="/accounts" className="grid gap-4 sm:grid-cols-2" noValidate>
         <input type="hidden" name="intent" value={editing ? "update" : "create"} />
         {editing && <input type="hidden" name="id" value={account.id} />}
-        <Field label="Account name" error={errors.name} className="sm:col-span-2">
-          {(p) => <Input {...p} name="name" defaultValue={account?.name} placeholder="e.g. Main checking" autoFocus />}
+        <Field label={t("accounts.form.name")} error={errors.name} className="sm:col-span-2">
+          {(p) => <Input {...p} name="name" defaultValue={account?.name} placeholder={t("accounts.form.namePlaceholder")} autoFocus />}
         </Field>
-        <Field label="Type" error={errors.account_type}>
+        <Field label={t("common.type")} error={errors.account_type}>
           {(p) => (
             <Select {...p} name="account_type" defaultValue={account?.account_type ?? "checking"}>
-              {ACCOUNT_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {ACCOUNT_TYPE_META[t].label}
+              {ACCOUNT_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t(`accountTypes.${type}`)}
                 </option>
               ))}
             </Select>
           )}
         </Field>
-        <Field label="Institution" error={errors.institution}>
-          {(p) => <Input {...p} name="institution" defaultValue={account?.institution ?? ""} placeholder="Optional" />}
+        <Field label={t("accounts.form.institution")} error={errors.institution}>
+          {(p) => <Input {...p} name="institution" defaultValue={account?.institution ?? ""} placeholder={t("common.optional")} />}
         </Field>
-        <Field label="Currency" error={errors.currency} hint={editing ? "Changing currency does not convert existing amounts." : undefined}>
+        <Field label={t("common.currency")} error={errors.currency} hint={editing ? t("accounts.form.currencyHint") : undefined}>
           {(p) => (
             <Select {...p} name="currency" defaultValue={account?.currency ?? profile.currency}>
               {CURRENCIES.map((c) => (
@@ -63,14 +65,14 @@ export function AccountDialog({ open, onClose, account }: { open: boolean; onClo
             </Select>
           )}
         </Field>
-        <Field label="Opening balance" error={errors.initial_balance} hint="Credit cards: enter what you owe as a negative number.">
+        <Field label={t("accounts.form.openingBalance")} error={errors.initial_balance} hint={t("accounts.form.openingBalanceHint")}>
           {(p) => <Input {...p} name="initial_balance" inputMode="decimal" className="tabular" defaultValue={account ? toMoneyString(account.initial_balance) : "0.00"} />}
         </Field>
         <div className="sm:col-span-2">
           <ColorPicker name="color" defaultValue={account?.color} />
         </div>
-        <Field label="Notes" error={errors.notes} className="sm:col-span-2">
-          {(p) => <Textarea {...p} name="notes" defaultValue={account?.notes ?? ""} rows={2} placeholder="Optional" />}
+        <Field label={t("common.notes")} error={errors.notes} className="sm:col-span-2">
+          {(p) => <Textarea {...p} name="notes" defaultValue={account?.notes ?? ""} rows={2} placeholder={t("common.optional")} />}
         </Field>
       </fetcher.Form>
     </Dialog>

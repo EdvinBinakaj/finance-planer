@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import type { AccountType, CategoryRow } from "~/lib/database.types";
 import { cn } from "./ui/cn";
+import { useTranslation } from "react-i18next";
 
 export const CATEGORY_ICONS: Record<string, LucideIcon> = {
   briefcase: Briefcase,
@@ -65,8 +66,13 @@ export const ACCOUNT_TYPE_META: Record<AccountType, { label: string; icon: Lucid
 
 export const SWATCHES = ["#2563eb", "#7c3aed", "#db2777", "#e11d48", "#ea580c", "#d97706", "#16a34a", "#059669", "#0891b2", "#475569"];
 
+function Uncategorized() {
+  const { t } = useTranslation();
+  return <span className="text-[13px] text-muted-foreground">{t("common.uncategorized")}</span>;
+}
+
 export function CategoryBadge({ category }: { category?: Pick<CategoryRow, "name" | "color" | "icon"> | null }) {
-  if (!category) return <span className="text-[13px] text-muted-foreground">Uncategorized</span>;
+  if (!category) return <Uncategorized />;
   const Icon = CATEGORY_ICONS[category.icon ?? ""] ?? Circle;
   const color = category.color ?? "#94a3b8";
   return (
@@ -120,10 +126,11 @@ export function Amount({
   );
 }
 
-export function ColorPicker({ name, defaultValue, label = "Color" }: { name: string; defaultValue?: string | null; label?: string }) {
+export function ColorPicker({ name, defaultValue, label }: { name: string; defaultValue?: string | null; label?: string }) {
+  const { t } = useTranslation();
   return (
     <fieldset>
-      <legend className="mb-1.5 text-[13px] font-medium text-foreground/90">{label}</legend>
+      <legend className="mb-1.5 text-[13px] font-medium text-foreground/90">{label ?? t("common.color")}</legend>
       <div className="flex flex-wrap gap-2">
         {SWATCHES.map((c, i) => (
           <label key={c} className="relative cursor-pointer">

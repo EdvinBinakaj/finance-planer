@@ -5,14 +5,16 @@ import { NAV_SECTIONS } from "./nav";
 import { Brand } from "../brand";
 import { cn } from "../ui/cn";
 import { Tooltip } from "../ui/tooltip";
+import { useT } from "~/hooks/use-i18n";
 
 function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
+  const t = useT();
   return (
-    <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-2" aria-label="Main">
+    <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-2" aria-label={t("nav.main")}>
       {NAV_SECTIONS.map((section, i) => (
         <div key={i} className={cn(i === NAV_SECTIONS.length - 1 && "mt-auto")}>
           {section.label && !collapsed && (
-            <p className="mb-1.5 px-2.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">{section.label}</p>
+            <p className="mb-1.5 px-2.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">{t(`nav.${section.label}`)}</p>
           )}
           <ul className="space-y-0.5">
             {section.items.map((item) => {
@@ -22,7 +24,7 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                   end={item.end}
                   prefetch="intent"
                   onClick={onNavigate}
-                  aria-label={collapsed ? item.label : undefined}
+                  aria-label={collapsed ? t(`nav.${item.label}`) : undefined}
                   className={({ isActive }) =>
                     cn(
                       "group flex items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors",
@@ -36,7 +38,7 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                   {({ isActive }) => (
                     <>
                       <item.icon className={cn("size-4 shrink-0", isActive ? "text-primary" : "opacity-70 group-hover:opacity-100")} aria-hidden />
-                      {!collapsed && <span className="truncate">{item.label}</span>}
+                      {!collapsed && <span className="truncate">{t(`nav.${item.label}`)}</span>}
                     </>
                   )}
                 </NavLink>
@@ -44,7 +46,7 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
               return (
                 <li key={item.to}>
                   {collapsed ? (
-                    <Tooltip content={item.label} side="right">
+                    <Tooltip content={t(`nav.${item.label}`)} side="right">
                       {link}
                     </Tooltip>
                   ) : (
@@ -62,6 +64,7 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
 
 export function Sidebar({ collapsed: savedCollapsed, mobileOpen, onMobileClose }: { collapsed: boolean; mobileOpen: boolean; onMobileClose: () => void }) {
   const fetcher = useFetcher();
+  const t = useT();
   // Optimistic: reflect the toggle immediately, persist in the background.
   const pending = fetcher.formData?.get("sidebarCollapsed");
   const collapsed = pending != null ? pending === "true" : savedCollapsed;
@@ -82,11 +85,11 @@ export function Sidebar({ collapsed: savedCollapsed, mobileOpen, onMobileClose }
         )}
       >
         <div className={cn("flex h-14 items-center", collapsed ? "justify-center" : "justify-between px-4")}>
-          <Link to="/" aria-label="Dashboard">
+          <Link to="/" aria-label={t("nav.dashboard")}>
             <Brand collapsed={collapsed} />
           </Link>
           {!collapsed && (
-            <button type="button" onClick={toggle} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Collapse sidebar">
+            <button type="button" onClick={toggle} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={t("nav.collapse")}>
               <PanelLeftClose className="size-4" />
             </button>
           )}
@@ -94,7 +97,7 @@ export function Sidebar({ collapsed: savedCollapsed, mobileOpen, onMobileClose }
         <NavList collapsed={collapsed} />
         {collapsed && (
           <div className="flex justify-center pb-4">
-            <button type="button" onClick={toggle} className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Expand sidebar">
+            <button type="button" onClick={toggle} className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={t("nav.expand")}>
               <PanelLeftOpen className="size-4" />
             </button>
           </div>
@@ -104,12 +107,12 @@ export function Sidebar({ collapsed: savedCollapsed, mobileOpen, onMobileClose }
 
       {/* Mobile drawer */}
       {mounted && mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label={t("nav.navigation")}>
           <div className="absolute inset-0 animate-fade-in bg-black/40" onClick={onMobileClose} aria-hidden />
           <aside className="absolute inset-y-0 left-0 flex w-[280px] max-w-[85vw] animate-slide-in-left flex-col border-r border-border bg-sidebar shadow-2xl">
             <div className="flex h-14 items-center justify-between px-4">
               <Brand />
-              <button type="button" onClick={onMobileClose} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted" aria-label="Close navigation">
+              <button type="button" onClick={onMobileClose} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted" aria-label={t("nav.closeNavigation")}>
                 <X className="size-4" />
               </button>
             </div>

@@ -8,37 +8,58 @@ import { dec, toMoneyString } from "./money";
 
 /* ---------- action results ---------- */
 
-export type ActionResult =
-  | { ok: true; message?: string; intent?: string; id?: string }
-  | { ok: false; error?: string; errors?: FieldErrors; values?: Record<string, string>; intent?: string };
+export type MessageParams = Record<string, string | number>;
 
-export function ok(message?: string, extra: { intent?: string; id?: string } = {}): ActionResult {
+/**
+ * Messages are translation keys (e.g. "toast.saved"); the browser translates
+ * them with `params` for interpolation. Plain text is shown as-is.
+ */
+export type ActionResult =
+  | { ok: true; message?: string; params?: MessageParams; intent?: string; id?: string }
+  | { ok: false; error?: string; params?: MessageParams; errors?: FieldErrors; values?: Record<string, string>; intent?: string };
+
+export function ok(message?: string, extra: { intent?: string; id?: string; params?: MessageParams } = {}): ActionResult {
   return { ok: true, message, ...extra };
 }
-export function fail(error: string, status = 400, intent?: string) {
-  return data<ActionResult>({ ok: false, error, intent }, { status });
+export function fail(error: string, status = 400, intent?: string, params?: MessageParams) {
+  return data<ActionResult>({ ok: false, error, intent, params }, { status });
 }
 export function invalid(errors: FieldErrors, values?: Record<string, string>, intent?: string) {
   return data<ActionResult>({ ok: false, errors, values, intent }, { status: 422 });
 }
 
-/** Turn database errors into safe, user-facing messages (no internals leaked). */
-export function dbMessage(error: PostgrestError | { message: string; code?: string } | null | undefined, fallback = "Something went wrong. Please try again."): string {
+/** Errors raised with friendly text by our own RPC functions, mapped to translation keys. */
+const RPC_MESSAGES: Record<string, string> = {
+  "Category not found": "errors.notFound",
+  "Debt not found": "errors.notFound",
+  "Goal not found": "errors.notFound",
+  "Plan not found": "errors.notFound",
+  "Asset not found": "errors.notFound",
+  "Amount must be positive": "validation.amountZero",
+  "Amount must not be zero": "validation.amountZero",
+  "Value must be zero or positive": "validation.amountNegative",
+  "No rows to import": "errors.importEmpty",
+  "Import at most 5000 rows at a time": "errors.importTooMany",
+  "not authenticated": "errors.sessionExpired",
+};
+
+/** Turn database errors into safe, user-facing messages (translation keys, no internals leaked). */
+export function dbMessage(error: PostgrestError | { message: string; code?: string } | null | undefined, fallback = "errors.generic"): string {
   if (!error) return fallback;
   const code = "code" in error ? error.code : undefined;
   switch (code) {
     case "23503":
-      return "This record is still referenced by other data.";
+      return "errors.referenced";
     case "23505":
-      return "A record like this already exists.";
+      return "errors.duplicate";
     case "23514":
-      return "Some values are not allowed. Please check the form.";
+      return "errors.notAllowed";
     case "42501":
-      return "You do not have permission to do that.";
+      return "errors.permission";
     case "PGRST116":
-      return "Record not found.";
+      return "errors.notFound";
     case "P0001":
-      return error.message; // raised by our own RPCs with friendly text
+      return RPC_MESSAGES[error.message] ?? fallback;
   }
   console.error("[db]", code ?? "", error.message);
   return fallback;
@@ -51,7 +72,7 @@ export function failDb(error: PostgrestError | null, intent?: string) {
 /** Throw a 500 response for loader failures, logging without secrets. */
 export function loaderError(error: PostgrestError | null, what: string): never {
   console.error(`[loader] ${what}:`, error?.code, error?.message);
-  throw data(`Unable to load ${what}.`, { status: 500 });
+  throw data("errors.loadFailed", { status: 500 });
 }
 
 /* ---------- shared reads ---------- */

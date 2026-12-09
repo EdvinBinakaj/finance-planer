@@ -4,7 +4,7 @@ import { ArrowLeft, Pencil, Plus, Receipt } from "lucide-react";
 import type { Route } from "./+types/account-detail";
 import { getSupabase } from "~/lib/auth.server";
 import { loaderError } from "~/lib/finance.server";
-import { addMonths, formatMonthLabel, startOfMonth, startOfYear, today } from "~/lib/dates";
+import { addMonths, startOfMonth, startOfYear, today } from "~/lib/dates";
 import { dec, sum, toChartNumber, toMoneyString } from "~/lib/money";
 import { uuid } from "~/lib/validation";
 import { useAppData, useFormat } from "~/hooks/use-app-data";
@@ -18,12 +18,15 @@ import { BarsChart, DonutChart, LinesChart } from "~/components/charts";
 import { ACCOUNT_TYPE_META, Amount, TxTypeIcon } from "~/components/finance";
 import { AccountDialog } from "~/components/forms/account-form";
 import { TransactionDialog } from "~/components/forms/transaction-form";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = ({ loaderData }) => [{ title: `${loaderData?.account.name ?? "Account"} — Ledgerly` }];
+export const meta: Route.MetaFunction = ({ loaderData, matches }) =>
+  loaderData?.account.name ? [{ title: `${loaderData.account.name} — Ledgerly` }] : pageTitle(matches, "common.account");
 
 export async function loader({ params, context }: Route.LoaderArgs) {
   const id = uuid.safeParse(params.accountId);
-  if (!id.success) throw data("Account not found", { status: 404 });
+  if (!id.success) throw data("errors.accountNotFound", { status: 404 });
   const supabase = getSupabase(context);
   const now = today();
   const start = startOfMonth(addMonths(now, -11));
@@ -43,7 +46,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
       .limit(15),
   ]);
   if (acc.error) loaderError(acc.error, "account");
-  if (!acc.data) throw data("Account not found", { status: 404 });
+  if (!acc.data) throw data("errors.accountNotFound", { status: 404 });
   for (const r of [bal, history, flow, cats, recent]) if (r.error) loaderError(r.error, "account analytics");
 
   const balance = toMoneyString((bal.data ?? []).find((b) => b.account_id === id.data)?.balance ?? acc.data.initial_balance);
@@ -62,7 +65,8 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 export default function AccountDetail({ loaderData }: Route.ComponentProps) {
   const { account, history, flow, categories: catTotals, recent, accountNames, months } = loaderData;
   const { categories } = useAppData();
-  const { money, date } = useFormat();
+  const { money, date, month } = useFormat();
+  const t = useT();
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const meta = ACCOUNT_TYPE_META[account.account_type] ?? ACCOUNT_TYPE_META.other;
@@ -83,67 +87,67 @@ export default function AccountDetail({ loaderData }: Route.ComponentProps) {
   const catName = new Map(categories.map((c) => [c.id, c]));
   const sorted = [...catTotals].sort((a, b) => dec(b.total).cmp(a.total));
   const donut = sorted.slice(0, 6).map((c) => ({
-    name: c.category_id ? (catName.get(c.category_id)?.name ?? "Unknown") : "Uncategorized",
+    name: c.category_id ? (catName.get(c.category_id)?.name ?? t("common.unknown")) : t("common.uncategorized"),
     value: toChartNumber(c.total),
     color: c.category_id ? (catName.get(c.category_id)?.color ?? undefined) : "#94a3b8",
   }));
-  if (sorted.length > 6) donut.push({ name: "Other", value: toChartNumber(sum(sorted.slice(6).map((c) => c.total))), color: "#94a3b8" });
+  if (sorted.length > 6) donut.push({ name: t("common.other"), value: toChartNumber(sum(sorted.slice(6).map((c) => c.total))), color: "#94a3b8" });
 
   return (
     <>
       <Link to="/accounts" className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-3.5" /> Accounts
+        <ArrowLeft className="size-3.5" /> {t("nav.accounts")}
       </Link>
       <PageHeader
         title={account.name}
         description={
           <span className="flex flex-wrap items-center gap-2">
             {account.institution && <span>{account.institution}</span>}
-            <Badge>{meta.label}</Badge>
+            <Badge>{t(`accountTypes.${account.account_type}`)}</Badge>
             <Badge>{cur}</Badge>
-            {!account.is_active && <Badge tone="warning">Archived</Badge>}
+            {!account.is_active && <Badge tone="warning">{t("statuses.archived")}</Badge>}
           </span>
         }
         actions={
           <>
             <Button variant="outline" onClick={() => setEditing(true)}>
-              <Pencil /> Edit
+              <Pencil /> {t("common.edit")}
             </Button>
             {account.is_active && (
               <Button onClick={() => setAdding(true)}>
-                <Plus /> Add transaction
+                <Plus /> {t("transactions.form.add")}
               </Button>
             )}
           </>
         }
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Current balance" value={money(account.balance, cur)} />
-        <StatCard label="Opening balance" value={money(account.initial_balance, cur)} />
-        <StatCard label="Income this month" value={money(thisMonth?.income ?? 0, cur)} footer={<span>12 mo: {money(totalIn, cur)}</span>} />
-        <StatCard label="Expenses this month" value={money(thisMonth?.expense ?? 0, cur)} footer={<span>12 mo: {money(totalOut, cur)}</span>} />
+        <StatCard label={t("accounts.currentBalance")} value={money(account.balance, cur)} />
+        <StatCard label={t("accounts.form.openingBalance")} value={money(account.initial_balance, cur)} />
+        <StatCard label={t("accounts.incomeThisMonth")} value={money(thisMonth?.income ?? 0, cur)} footer={<span>{t("accounts.last12", { amount: money(totalIn, cur) })}</span>} />
+        <StatCard label={t("accounts.expensesThisMonth")} value={money(thisMonth?.expense ?? 0, cur)} footer={<span>{t("accounts.last12", { amount: money(totalOut, cur) })}</span>} />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         <Card>
-          <CardHeader title="Balance history" description="Month-end balance, last 12 months" />
+          <CardHeader title={t("dashboard.widgets.balanceHistory")} description={t("accounts.balanceHistoryText")} />
           <CardBody>
-            <LinesChart area data={history} xKey="month" series={[{ key: "balance", name: "Balance" }]} format={fmt} compactFormat={compact} labelFormat={(m) => formatMonthLabel(m)} />
+            <LinesChart area data={history} xKey="month" series={[{ key: "balance", name: t("common.balance") }]} format={fmt} compactFormat={compact} labelFormat={(m) => month(m)} />
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Money in vs. out" description="Income and expenses per month (transfers excluded)" />
+          <CardHeader title={t("accounts.inVsOut")} description={t("accounts.inVsOutText")} />
           <CardBody>
             <BarsChart
               data={flowData}
               xKey="month"
               series={[
-                { key: "income", name: "Income", color: "var(--chart-2)" },
-                { key: "expense", name: "Expenses", color: "var(--chart-1)" },
+                { key: "income", name: t("txTypes.income"), color: "var(--chart-2)" },
+                { key: "expense", name: t("dashboard.expenses"), color: "var(--chart-1)" },
               ]}
               format={fmt}
               compactFormat={compact}
-              labelFormat={(m) => formatMonthLabel(m)}
+              labelFormat={(m) => month(m)}
             />
           </CardBody>
         </Card>
@@ -151,41 +155,41 @@ export default function AccountDetail({ loaderData }: Route.ComponentProps) {
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_1.4fr]">
         <Card>
-          <CardHeader title="Spending by category" description="This year" />
+          <CardHeader title={t("dashboard.widgets.spendingByCategory")} description={t("common.thisYear")} />
           <CardBody>
             {donut.length ? (
-              <DonutChart data={donut} format={fmt} centerLabel="Total" centerValue={compact(donut.reduce((s, d) => s + d.value, 0))} />
+              <DonutChart data={donut} format={fmt} centerLabel={t("common.total")} centerValue={compact(donut.reduce((s, d) => s + d.value, 0))} />
             ) : (
-              <p className="py-10 text-center text-sm text-muted-foreground">No expenses this year.</p>
+              <p className="py-10 text-center text-sm text-muted-foreground">{t("accounts.noExpensesYear")}</p>
             )}
           </CardBody>
         </Card>
         <Card>
           <CardHeader
-            title="Recent activity"
+            title={t("accounts.recentActivity")}
             action={
               <Link to={`/transactions?account=${account.id}`} className={buttonClass("ghost", "sm")}>
-                View all
+                {t("common.viewAll")}
               </Link>
             }
           />
           <CardBody className="pt-3">
             {recent.length === 0 ? (
-              <EmptyState icon={Receipt} title="No transactions yet" className="py-8" />
+              <EmptyState icon={Receipt} title={t("transactions.empty")} className="py-8" />
             ) : (
               <ul className="divide-y divide-border">
-                {recent.map((t) => {
-                  const incoming = t.type === "income" || (t.type === "transfer" && t.transfer_account_id === account.id);
-                  const amount = t.type === "transfer" && t.transfer_account_id === account.id ? (t.transfer_amount ?? t.amount) : t.amount;
+                {recent.map((x) => {
+                  const incoming = x.type === "income" || (x.type === "transfer" && x.transfer_account_id === account.id);
+                  const amount = x.type === "transfer" && x.transfer_account_id === account.id ? (x.transfer_amount ?? x.amount) : x.amount;
                   return (
-                    <li key={t.id} className="flex items-center gap-3 py-2.5">
-                      <TxTypeIcon type={t.type} />
+                    <li key={x.id} className="flex items-center gap-3 py-2.5">
+                      <TxTypeIcon type={x.type} />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium">{t.description}</p>
+                        <p className="truncate text-[13px] font-medium">{x.description}</p>
                         <p className="text-xs text-muted-foreground">
-                          {date(t.transaction_date)}
-                          {t.type === "transfer" &&
-                            ` · ${t.transfer_account_id === account.id ? `from ${accountNames[t.account_id] ?? "account"}` : `to ${accountNames[t.transfer_account_id ?? ""] ?? "account"}`}`}
+                          {date(x.transaction_date)}
+                          {x.type === "transfer" &&
+                            ` · ${x.transfer_account_id === account.id ? t("accounts.transferFrom", { name: accountNames[x.account_id] ?? "—" }) : t("accounts.transferTo", { name: accountNames[x.transfer_account_id ?? ""] ?? "—" })}`}
                         </p>
                       </div>
                       <Amount type={incoming ? "income" : "neutral"}>

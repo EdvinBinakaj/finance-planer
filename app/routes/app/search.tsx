@@ -8,8 +8,10 @@ import { PageHeader } from "~/components/ui/page-header";
 import { Card, CardHeader } from "~/components/ui/card";
 import { EmptyState } from "~/components/ui/empty-state";
 import { Amount, TxTypeIcon } from "~/components/finance";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Search — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "header.search");
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const q = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 100);
@@ -28,6 +30,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 }
 
 export default function SearchPage({ loaderData }: Route.ComponentProps) {
+  const t = useT();
   const { q, transactions, accounts, notes, goals } = loaderData;
   const { money, date } = useFormat();
   const { accounts: allAccounts } = useAppData();
@@ -35,28 +38,28 @@ export default function SearchPage({ loaderData }: Route.ComponentProps) {
   const total = transactions.length + accounts.length + notes.length + goals.length;
   return (
     <>
-      <PageHeader title="Search" description={q ? `${total} result${total === 1 ? "" : "s"} for “${q}”` : "Search across transactions, accounts, goals and notes."} />
+      <PageHeader title={t("header.search")} description={q ? t("search.results", { count: total, q }) : t("search.description")} />
       {!q || total === 0 ? (
         <Card>
-          <EmptyState icon={SearchIcon} title={q ? "No results" : "Type to search"} description={q ? "Try a different word or check the spelling." : "Use the search bar at the top of the page."} />
+          <EmptyState icon={SearchIcon} title={q ? t("search.noResults") : t("search.typeToSearch")} description={q ? t("search.noResultsText") : t("search.useBar")} />
         </Card>
       ) : (
         <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
           {transactions.length > 0 && (
             <Card>
-              <CardHeader title="Transactions" action={<Link to={`/transactions?q=${encodeURIComponent(q)}`} className="text-[13px] font-medium text-primary hover:underline">Open in transactions</Link>} />
+              <CardHeader title={t("nav.transactions")} action={<Link to={`/transactions?q=${encodeURIComponent(q)}`} className="text-[13px] font-medium text-primary hover:underline">{t("search.openInTransactions")}</Link>} />
               <ul className="divide-y divide-border px-5 pb-3 pt-2">
-                {transactions.map((t) => (
-                  <li key={t.id} className="flex items-center gap-3 py-2.5">
-                    <TxTypeIcon type={t.type} />
+                {transactions.map((x) => (
+                  <li key={x.id} className="flex items-center gap-3 py-2.5">
+                    <TxTypeIcon type={x.type} />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium">{t.description}</p>
+                      <p className="truncate text-[13px] font-medium">{x.description}</p>
                       <p className="text-xs text-muted-foreground">
-                        {date(t.transaction_date)}
-                        {t.merchant && ` · ${t.merchant}`}
+                        {date(x.transaction_date)}
+                        {x.merchant && ` · ${x.merchant}`}
                       </p>
                     </div>
-                    <Amount type={t.type}>{money(t.amount, currencyOf(t.account_id))}</Amount>
+                    <Amount type={x.type}>{money(x.amount, currencyOf(x.account_id))}</Amount>
                   </li>
                 ))}
               </ul>
@@ -65,7 +68,7 @@ export default function SearchPage({ loaderData }: Route.ComponentProps) {
           <div className="space-y-4">
             {accounts.length > 0 && (
               <Card>
-                <CardHeader title="Accounts" />
+                <CardHeader title={t("nav.accounts")} />
                 <ul className="px-5 pb-3 pt-2">
                   {accounts.map((a) => (
                     <li key={a.id}>
@@ -79,7 +82,7 @@ export default function SearchPage({ loaderData }: Route.ComponentProps) {
             )}
             {goals.length > 0 && (
               <Card>
-                <CardHeader title="Savings goals" />
+                <CardHeader title={t("nav.savings")} />
                 <ul className="px-5 pb-3 pt-2">
                   {goals.map((g) => (
                     <li key={g.id}>
@@ -93,7 +96,7 @@ export default function SearchPage({ loaderData }: Route.ComponentProps) {
             )}
             {notes.length > 0 && (
               <Card>
-                <CardHeader title="Notes" />
+                <CardHeader title={t("nav.notes")} />
                 <ul className="px-5 pb-3 pt-2">
                   {notes.map((n) => (
                     <li key={n.id}>

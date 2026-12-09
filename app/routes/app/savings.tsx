@@ -23,8 +23,10 @@ import { ConfirmAction } from "~/components/ui/confirm-dialog";
 import { Badge } from "~/components/ui/badge";
 import { ColorPicker } from "~/components/finance";
 import { cn } from "~/components/ui/cn";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Savings goals — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "nav.savings");
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const supabase = getSupabase(context);
@@ -57,13 +59,13 @@ export async function action({ request, context }: Route.ActionArgs) {
         const { error: cErr } = await supabase.rpc("add_savings_contribution", { p_goal: goal.id, p_amount: starting, p_date: today(), p_notes: "Starting balance" });
         if (cErr) return failDb(cErr, intent);
       }
-      return ok("Savings goal created", { intent });
+      return ok("savings.msg.created", { intent });
     }
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid goal");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.from("savings_goals").update(parsed.data).eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Goal updated", { intent });
+    return ok("savings.msg.updated", { intent });
   }
 
   if (intent === "contribute") {
@@ -78,35 +80,36 @@ export async function action({ request, context }: Route.ActionArgs) {
       p_notes: d.notes ?? undefined,
     });
     if (error) return failDb(error, intent);
-    return ok(dec(d.amount).isNegative() ? "Withdrawal recorded" : "Contribution added", { intent });
+    return ok(dec(d.amount).isNegative() ? "savings.msg.withdrawn" : "savings.msg.contributed", { intent });
   }
 
   if (intent === "delete-contribution") {
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid contribution");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.rpc("delete_savings_contribution", { p_contribution: id.data });
     if (error) return failDb(error, intent);
-    return ok("Contribution removed", { intent });
+    return ok("savings.msg.contributionRemoved", { intent });
   }
 
   const id = uuid.safeParse(form.get("id"));
-  if (!id.success) return fail("Invalid goal");
+  if (!id.success) return fail("errors.notFound");
   if (intent === "status") {
     const status = str(form.get("status"));
-    if (!["active", "paused", "completed"].includes(status)) return fail("Invalid status");
+    if (!["active", "paused", "completed"].includes(status)) return fail("errors.generic");
     const { error } = await supabase.from("savings_goals").update({ status: status as SavingsGoalRow["status"] }).eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok(status === "completed" ? "Goal marked as completed 🎉" : status === "paused" ? "Goal paused" : "Goal resumed", { intent });
+    return ok(status === "completed" ? "savings.msg.completed" : status === "paused" ? "savings.msg.paused" : "savings.msg.resumed", { intent });
   }
   if (intent === "delete") {
     const { error } = await supabase.rpc("delete_savings_goal", { p_goal: id.data });
     if (error) return failDb(error, intent);
-    return ok("Goal deleted", { intent });
+    return ok("savings.msg.deleted", { intent });
   }
-  throw data("Unknown action", { status: 400 });
+  throw data("errors.unknownAction", { status: 400 });
 }
 
 function GoalDialog({ open, onClose, goal }: { open: boolean; onClose: () => void; goal?: SavingsGoalRow | null }) {
+  const t = useT();
   const { accounts } = useAppData();
   const fetcher = useFetcher();
   useFetcherToast(fetcher, () => onClose());
@@ -116,14 +119,14 @@ function GoalDialog({ open, onClose, goal }: { open: boolean; onClose: () => voi
     <Dialog
       open={open}
       onClose={onClose}
-      title={editing ? "Edit goal" : "New savings goal"}
+      title={editing ? t("savings.editTitle") : t("savings.newTitle")}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="goal-form" loading={fetcher.state !== "idle"}>
-            {editing ? "Save changes" : "Create goal"}
+            {editing ? t("common.saveChanges") : t("savings.create")}
           </Button>
         </>
       }
@@ -132,19 +135,19 @@ function GoalDialog({ open, onClose, goal }: { open: boolean; onClose: () => voi
         <input type="hidden" name="intent" value={editing ? "update" : "create"} />
         {editing && <input type="hidden" name="id" value={goal.id} />}
         {editing && <input type="hidden" name="status" value={goal.status} />}
-        <Field label="Goal name" error={errors.name} className="sm:col-span-2">
-          {(p) => <Input {...p} name="name" defaultValue={goal?.name} placeholder="e.g. Emergency fund" autoFocus />}
+        <Field label={t("savings.goalName")} error={errors.name} className="sm:col-span-2">
+          {(p) => <Input {...p} name="name" defaultValue={goal?.name} placeholder={t("savings.namePlaceholder")} autoFocus />}
         </Field>
-        <Field label="Target amount" error={errors.target_amount}>
+        <Field label={t("savings.targetAmount")} error={errors.target_amount}>
           {(p) => <Input {...p} name="target_amount" inputMode="decimal" className="tabular" defaultValue={goal ? toMoneyString(goal.target_amount) : ""} placeholder="0.00" />}
         </Field>
-        <Field label="Target date" error={errors.target_date} hint="Optional">
+        <Field label={t("savings.targetDate")} error={errors.target_date} hint={t("common.optional")}>
           {(p) => <Input {...p} type="date" name="target_date" defaultValue={goal?.target_date ?? ""} />}
         </Field>
-        <Field label="Savings account" error={errors.account_id} hint="Contributions from other accounts become transfers into it.">
+        <Field label={t("savings.account")} error={errors.account_id} hint={t("savings.accountHint")}>
           {(p) => (
             <Select {...p} name="account_id" defaultValue={goal?.account_id ?? ""}>
-              <option value="">Not linked</option>
+              <option value="">{t("savings.notLinked")}</option>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
@@ -154,11 +157,11 @@ function GoalDialog({ open, onClose, goal }: { open: boolean; onClose: () => voi
           )}
         </Field>
         {!editing && (
-          <Field label="Already saved" hint="Optional starting amount">
+          <Field label={t("savings.alreadySaved")} hint={t("savings.alreadySavedHint")}>
             {(p) => <Input {...p} name="starting_amount" inputMode="decimal" className="tabular" placeholder="0.00" />}
           </Field>
         )}
-        <Field label="Description" error={errors.description} className="sm:col-span-2">
+        <Field label={t("common.description")} error={errors.description} className="sm:col-span-2">
           {(p) => <Textarea {...p} name="description" rows={2} defaultValue={goal?.description ?? ""} />}
         </Field>
         <div className="sm:col-span-2">
@@ -170,6 +173,7 @@ function GoalDialog({ open, onClose, goal }: { open: boolean; onClose: () => voi
 }
 
 function ContributeDialog({ goal, onClose }: { goal: SavingsGoalRow | null; onClose: () => void }) {
+  const t = useT();
   const { accounts } = useAppData();
   const fetcher = useFetcher();
   useFetcherToast(fetcher, () => onClose());
@@ -181,16 +185,16 @@ function ContributeDialog({ goal, onClose }: { goal: SavingsGoalRow | null; onCl
     <Dialog
       open
       onClose={onClose}
-      title={`${mode === "deposit" ? "Add to" : "Withdraw from"} ${goal.name}`}
-      description={linked ? `Linked to ${linked.name}. Choosing a source account creates a transfer — never income or expense.` : "Track money set aside for this goal."}
+      title={mode === "deposit" ? t("savings.addTo", { name: goal.name }) : t("savings.withdrawFrom", { name: goal.name })}
+      description={linked ? t("savings.linkedText", { name: linked.name }) : t("savings.unlinkedText")}
       size="sm"
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="contribute-form" loading={fetcher.state !== "idle"}>
-            {mode === "deposit" ? "Add contribution" : "Record withdrawal"}
+            {mode === "deposit" ? t("savings.addContribution") : t("savings.recordWithdrawal")}
           </Button>
         </>
       }
@@ -217,21 +221,21 @@ function ContributeDialog({ goal, onClose }: { goal: SavingsGoalRow | null; onCl
               onClick={() => setMode(m)}
               className={cn("rounded-md py-1.5 text-[13px] font-medium", mode === m ? "bg-card shadow-sm" : "text-muted-foreground")}
             >
-              {m === "deposit" ? "Deposit" : "Withdraw"}
+              {m === "deposit" ? t("savings.deposit") : t("savings.withdraw")}
             </button>
           ))}
         </div>
-        <Field label="Amount" error={errors.amount}>
+        <Field label={t("common.amount")} error={errors.amount}>
           {(p) => <Input {...p} name="amount" inputMode="decimal" className="tabular" placeholder="0.00" autoFocus />}
         </Field>
-        <Field label="Date" error={errors.contribution_date}>
+        <Field label={t("common.date")} error={errors.contribution_date}>
           {(p) => <Input {...p} type="date" name="contribution_date" defaultValue={today()} />}
         </Field>
         {linked && (
-          <Field label={mode === "deposit" ? "From account" : "To account"} error={errors.from_account_id} hint="Leave empty if the money is already in the savings account.">
+          <Field label={mode === "deposit" ? t("transactions.form.fromAccount") : t("transactions.form.toAccount")} error={errors.from_account_id} hint={t("savings.sourceHint")}>
             {(p) => (
               <Select {...p} name="from_account_id" defaultValue="">
-                <option value="">No transfer</option>
+                <option value="">{t("savings.noTransfer")}</option>
                 {accounts
                   .filter((a) => a.id !== goal.account_id)
                   .map((a) => (
@@ -243,8 +247,8 @@ function ContributeDialog({ goal, onClose }: { goal: SavingsGoalRow | null; onCl
             )}
           </Field>
         )}
-        <Field label="Note" error={errors.notes}>
-          {(p) => <Input {...p} name="notes" placeholder="Optional" />}
+        <Field label={t("common.note")} error={errors.notes}>
+          {(p) => <Input {...p} name="notes" placeholder={t("common.optional")} />}
         </Field>
       </fetcher.Form>
     </Dialog>
@@ -252,6 +256,7 @@ function ContributeDialog({ goal, onClose }: { goal: SavingsGoalRow | null; onCl
 }
 
 function GoalCard({ goal, onEdit, onContribute, onDelete }: { goal: SavingsGoalRow; onEdit: () => void; onContribute: () => void; onDelete: () => void }) {
+  const t = useT();
   const { money, date } = useFormat();
   const navigate = useNavigate();
   const fetcher = useFetcher();
@@ -271,13 +276,13 @@ function GoalCard({ goal, onEdit, onContribute, onDelete }: { goal: SavingsGoalR
           </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{goal.name}</p>
-            <p className="text-xs text-muted-foreground">{goal.target_date ? `Target ${date(goal.target_date)}` : "No target date"}</p>
+            <p className="text-xs text-muted-foreground">{goal.target_date ? t("savings.targetOn", { date: date(goal.target_date) }) : t("savings.noTargetDate")}</p>
           </div>
         </div>
         <Dropdown
-          label={`${goal.name} actions`}
+          label={t("common.actionsFor", { name: goal.name })}
           trigger={(p) => (
-            <Button variant="ghost" size="icon-sm" aria-label={`${goal.name} actions`} {...p}>
+            <Button variant="ghost" size="icon-sm" aria-label={t("common.actionsFor", { name: goal.name })} {...p}>
               <MoreHorizontal />
             </Button>
           )}
@@ -285,29 +290,29 @@ function GoalCard({ goal, onEdit, onContribute, onDelete }: { goal: SavingsGoalR
           {(close) => (
             <>
               <DropdownItem icon={<Pencil />} onSelect={() => (close(), onEdit())}>
-                Edit
+                {t("common.edit")}
               </DropdownItem>
               <DropdownItem icon={<History />} onSelect={() => (close(), navigate(`?goal=${goal.id}`, { preventScrollReset: true }))}>
-                Contributions
+                {t("savings.contributions")}
               </DropdownItem>
               {goal.status === "active" && (
                 <DropdownItem icon={<Pause />} onSelect={() => (close(), setStatus("paused"))}>
-                  Pause
+                  {t("recurring.pause")}
                 </DropdownItem>
               )}
               {goal.status !== "active" && (
                 <DropdownItem icon={<Play />} onSelect={() => (close(), setStatus("active"))}>
-                  Reactivate
+                  {t("savings.reactivate")}
                 </DropdownItem>
               )}
               {goal.status !== "completed" && (
                 <DropdownItem icon={<CheckCircle2 />} onSelect={() => (close(), setStatus("completed"))}>
-                  Mark completed
+                  {t("savings.markCompleted")}
                 </DropdownItem>
               )}
               <DropdownSeparator />
               <DropdownItem danger icon={<Trash2 />} onSelect={() => (close(), onDelete())}>
-                Delete
+                {t("common.delete")}
               </DropdownItem>
             </>
           )}
@@ -316,32 +321,32 @@ function GoalCard({ goal, onEdit, onContribute, onDelete }: { goal: SavingsGoalR
       <div>
         <div className="flex items-baseline justify-between gap-2">
           <span className="tabular text-xl font-semibold tracking-tight">{money(goal.current_amount)}</span>
-          <span className="tabular text-[13px] text-muted-foreground">of {money(goal.target_amount)}</span>
+          <span className="tabular text-[13px] text-muted-foreground">{t("budgets.ofAmount", { amount: money(goal.target_amount) })}</span>
         </div>
-        <Progress value={pct} tone="success" className="mt-2" label={`${goal.name} progress`} />
+        <Progress value={pct} tone="success" className="mt-2" label={t("savings.progressLabel", { name: goal.name })} />
         <div className="mt-2 flex justify-between text-xs text-muted-foreground">
-          <span className="tabular">{remaining.gt(0) ? `${money(remaining)} to go` : "Target reached"}</span>
+          <span className="tabular">{remaining.gt(0) ? t("savings.toGo", { amount: money(remaining) }) : t("savings.reached")}</span>
           <span className="tabular font-medium text-foreground">{Math.round(pct)}%</span>
         </div>
       </div>
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-3">
         <span className="text-xs text-muted-foreground">
           {goal.status === "completed" ? (
-            <Badge tone="success">Completed</Badge>
+            <Badge tone="success">{t("statuses.completed")}</Badge>
           ) : goal.status === "paused" ? (
-            <Badge>Paused</Badge>
+            <Badge>{t("statuses.paused")}</Badge>
           ) : monthlyNeeded ? (
             <>
-              <span className="tabular">{money(monthlyNeeded)}</span>/mo needed
+              {t("savings.perMonthNeeded", { amount: money(monthlyNeeded) })}
             </>
           ) : days !== null && days <= 0 && remaining.gt(0) ? (
-            <Badge tone="danger">Past target date</Badge>
+            <Badge tone="danger">{t("savings.pastTarget")}</Badge>
           ) : (
-            "On track"
+            t("savings.onTrack")
           )}
         </span>
         <Button size="sm" variant="outline" onClick={onContribute} disabled={goal.status === "completed"}>
-          <Plus /> Contribute
+          <Plus /> {t("savings.contribute")}
         </Button>
       </div>
     </div>
@@ -349,6 +354,7 @@ function GoalCard({ goal, onEdit, onContribute, onDelete }: { goal: SavingsGoalR
 }
 
 export default function Savings({ loaderData }: Route.ComponentProps) {
+  const t = useT();
   const { goals, contributions, goalId } = loaderData;
   const { money, date } = useFormat();
   const [params] = useSearchParams();
@@ -364,30 +370,30 @@ export default function Savings({ loaderData }: Route.ComponentProps) {
   return (
     <>
       <PageHeader
-        title="Savings goals"
-        description="Set targets, track contributions and stay on pace."
+        title={t("nav.savings")}
+        description={t("savings.description")}
         actions={
           <Button onClick={() => setCreating(true)}>
-            <Plus /> New goal
+            <Plus /> {t("savings.new")}
           </Button>
         }
       />
       {goals.length > 0 && (
         <div className="mb-4 grid gap-4 sm:grid-cols-3">
-          <StatCard label="Total saved" value={money(totalSaved)} />
-          <StatCard label="Open targets" value={money(totalTarget)} footer={<span>{goals.filter((g) => g.status === "active").length} active goals</span>} />
-          <StatCard label="Completed" value={String(goals.filter((g) => g.status === "completed").length)} />
+          <StatCard label={t("savings.totalSaved")} value={money(totalSaved)} />
+          <StatCard label={t("savings.openTargets")} value={money(totalTarget)} footer={<span>{t("savings.activeCount", { count: goals.filter((g) => g.status === "active").length })}</span>} />
+          <StatCard label={t("statuses.completed")} value={String(goals.filter((g) => g.status === "completed").length)} />
         </div>
       )}
       {goals.length === 0 ? (
         <Card>
           <EmptyState
             icon={PiggyBank}
-            title="No savings goals yet"
-            description="Create a goal for an emergency fund, a trip or a new home, and add contributions as you save."
+            title={t("savings.empty")}
+            description={t("savings.emptyText")}
             action={
               <Button onClick={() => setCreating(true)}>
-                <Plus /> New goal
+                <Plus /> {t("savings.new")}
               </Button>
             }
           />
@@ -405,8 +411,8 @@ export default function Savings({ loaderData }: Route.ComponentProps) {
       <ConfirmAction
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete savings goal?"
-        description="The goal and its contribution history are removed. Transfers between accounts stay in your transactions."
+        title={t("savings.deleteTitle")}
+        description={t("savings.deleteText")}
         fields={{ intent: "delete", id: deleting ?? "" }}
       />
       <Dialog
@@ -416,7 +422,7 @@ export default function Savings({ loaderData }: Route.ComponentProps) {
           n.delete("goal");
           navigate(`?${n}`, { replace: true, preventScrollReset: true });
         }}
-        title={`${historyGoal?.name ?? "Goal"} — contributions`}
+        title={t("savings.historyTitle", { name: historyGoal?.name ?? "" })}
         size="lg"
       >
         {contributions && contributions.length > 0 ? (
@@ -424,10 +430,10 @@ export default function Savings({ loaderData }: Route.ComponentProps) {
             {contributions.map((c) => (
               <li key={c.id} className="flex items-center justify-between gap-3 py-2.5 text-[13px]">
                 <div>
-                  <p className="font-medium">{c.notes || (dec(c.amount).isNegative() ? "Withdrawal" : "Contribution")}</p>
+                  <p className="font-medium">{c.notes || (dec(c.amount).isNegative() ? t("savings.withdrawal") : t("savings.contribution"))}</p>
                   <p className="text-xs text-muted-foreground">
                     {date(c.contribution_date)}
-                    {c.transaction_id && " · transfer recorded"}
+                    {c.transaction_id && ` · ${t("savings.transferRecorded")}`}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -436,12 +442,12 @@ export default function Savings({ loaderData }: Route.ComponentProps) {
                     {money(dec(c.amount).abs())}
                   </span>
                   <ConfirmAction
-                    title="Remove contribution?"
-                    description="The contribution and its linked transfer (if any) are deleted."
-                    confirmLabel="Remove"
+                    title={t("savings.removeTitle")}
+                    description={t("savings.removeText")}
+                    confirmLabel={t("common.remove")}
                     fields={{ intent: "delete-contribution", id: c.id }}
                     trigger={(open) => (
-                      <Button size="icon-sm" variant="ghost" aria-label="Remove contribution" onClick={open}>
+                      <Button size="icon-sm" variant="ghost" aria-label={t("savings.removeTitle")} onClick={open}>
                         <Trash2 />
                       </Button>
                     )}
@@ -451,7 +457,7 @@ export default function Savings({ loaderData }: Route.ComponentProps) {
             ))}
           </ul>
         ) : (
-          <p className="py-6 text-center text-sm text-muted-foreground">No contributions yet.</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">{t("savings.noContributions")}</p>
         )}
       </Dialog>
     </>

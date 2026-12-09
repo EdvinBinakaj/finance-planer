@@ -4,14 +4,17 @@ import { getSupabase, getUser } from "~/lib/auth.server";
 import { failDb, getProfile, invalid, ok, str } from "~/lib/finance.server";
 import { DATE_FORMATS, LANGUAGES, NUMBER_FORMATS, parseForm, RegionalSchema } from "~/lib/validation";
 import { CURRENCIES, formatMoney } from "~/lib/money";
-import { formatDate, today } from "~/lib/dates";
+import { formatDate } from "~/lib/dates";
 import { useAppData } from "~/hooks/use-app-data";
 import { fieldErrors, useFetcherToast } from "~/hooks/use-fetcher-toast";
 import { Card, CardBody, CardHeader } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
 import { Field, Select } from "~/components/ui/input";
+import { useDateText, useT } from "~/hooks/use-i18n";
+import { normalizeLang } from "~/lib/i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Preferences — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "settings.tabs.preferences");
 
 const TIMEZONES = [
   "UTC", "Europe/London", "Europe/Berlin", "Europe/Paris", "Europe/Zurich", "Europe/Vienna", "Europe/Rome", "Europe/Madrid",
@@ -24,7 +27,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   const supabase = getSupabase(context);
   const user = getUser(context);
   const form = await request.formData();
-  if (str(form.get("intent")) !== "regional") throw data("Unknown action", { status: 400 });
+  if (str(form.get("intent")) !== "regional") throw data("errors.unknownAction", { status: 400 });
   const parsed = parseForm(RegionalSchema, form);
   if (!parsed.success) return invalid(parsed.errors, parsed.values);
   const { preferences } = await getProfile(supabase, user.id);
@@ -38,22 +41,24 @@ export async function action({ request, context }: Route.ActionArgs) {
     })
     .eq("id", user.id);
   if (error) return failDb(error);
-  return ok("Preferences saved");
+  return ok("settings.preferences.msg.saved");
 }
 
 export default function Preferences() {
-  const { profile, preferences } = useAppData();
+  const t = useT();
+  const { profile, preferences, today: previewDay } = useAppData();
+  const dateText = useDateText();
   const fetcher = useFetcher();
   useFetcherToast(fetcher);
   const errors = fieldErrors(fetcher.data);
   const tzs = TIMEZONES.includes(profile.timezone) ? TIMEZONES : [profile.timezone, ...TIMEZONES];
   return (
     <Card>
-      <CardHeader title="Regional preferences" description="Currency, language and how numbers and dates are shown." />
+      <CardHeader title={t("settings.preferences.title")} description={t("settings.preferences.description")} />
       <CardBody>
         <fetcher.Form method="post" className="grid max-w-2xl gap-4 sm:grid-cols-2" noValidate>
           <input type="hidden" name="intent" value="regional" />
-          <Field label="Default currency" error={errors.currency} hint="Totals, budgets and net worth use this currency. Accounts in other currencies are never mixed in.">
+          <Field label={t("settings.preferences.currency")} error={errors.currency} hint={t("settings.preferences.currencyHint")}>
             {(p) => (
               <Select {...p} name="currency" defaultValue={profile.currency}>
                 {CURRENCIES.map((c) => (
@@ -64,9 +69,9 @@ export default function Preferences() {
               </Select>
             )}
           </Field>
-          <Field label="Language" error={errors.locale} hint="Used for month and day names.">
+          <Field label={t("common.language")} error={errors.locale} hint={t("settings.preferences.languageHint")}>
             {(p) => (
-              <Select {...p} name="locale" defaultValue={profile.locale}>
+              <Select {...p} name="locale" defaultValue={normalizeLang(profile.locale)}>
                 {LANGUAGES.map((l) => (
                   <option key={l.value} value={l.value}>
                     {l.label}
@@ -75,18 +80,18 @@ export default function Preferences() {
               </Select>
             )}
           </Field>
-          <Field label="Date format" error={errors.dateFormat}>
+          <Field label={t("settings.preferences.dateFormat")} error={errors.dateFormat}>
             {(p) => (
               <Select {...p} name="dateFormat" defaultValue={preferences.dateFormat}>
                 {DATE_FORMATS.map((f) => (
                   <option key={f} value={f}>
-                    {formatDate(today(), f)} ({f})
+                    {formatDate(previewDay, f, dateText)} ({f})
                   </option>
                 ))}
               </Select>
             )}
           </Field>
-          <Field label="Number format" error={errors.numberFormat}>
+          <Field label={t("settings.preferences.numberFormat")} error={errors.numberFormat}>
             {(p) => (
               <Select {...p} name="numberFormat" defaultValue={preferences.numberFormat}>
                 {NUMBER_FORMATS.map((f) => (
@@ -97,12 +102,12 @@ export default function Preferences() {
               </Select>
             )}
           </Field>
-          <Field label="Timezone" error={errors.timezone} className="sm:col-span-2">
+          <Field label={t("settings.preferences.timezone")} error={errors.timezone} className="sm:col-span-2">
             {(p) => (
               <Select {...p} name="timezone" defaultValue={profile.timezone}>
-                {tzs.map((t) => (
-                  <option key={t} value={t}>
-                    {t.replace("_", " ")}
+                {tzs.map((tz) => (
+                  <option key={tz} value={tz}>
+                    {tz.replace("_", " ")}
                   </option>
                 ))}
               </Select>
@@ -110,7 +115,7 @@ export default function Preferences() {
           </Field>
           <div className="sm:col-span-2">
             <Button type="submit" loading={fetcher.state !== "idle"}>
-              Save preferences
+              {t("settings.preferences.save")}
             </Button>
           </div>
         </fetcher.Form>

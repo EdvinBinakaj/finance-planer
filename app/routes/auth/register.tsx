@@ -6,8 +6,10 @@ import { Button } from "~/components/ui/button";
 import { Field, Input } from "~/components/ui/input";
 import { getSupabase } from "~/lib/auth.server";
 import { parseForm, RegisterSchema } from "~/lib/validation";
+import { pageTitle } from "~/lib/meta";
+import { useMsg, useT } from "~/hooks/use-i18n";
 
-export const meta: Route.MetaFunction = () => [{ title: "Create account — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "auth.register.title");
 
 export async function action({ request, context }: Route.ActionArgs) {
   const parsed = parseForm(RegisterSchema, await request.formData());
@@ -24,21 +26,21 @@ export async function action({ request, context }: Route.ActionArgs) {
 
   if (error) {
     const byCode: Record<string, string> = {
-      user_already_exists: "An account with this email already exists.",
-      email_exists: "An account with this email already exists.",
-      weak_password: "Please choose a stronger password.",
-      email_address_invalid: "This email address can't be used. Please use a different one.",
-      email_address_not_authorized: "We can't send email to this address yet. Please use a different one or contact support.",
-      signup_disabled: "Sign-ups are currently disabled.",
-      over_email_send_rate_limit: "Too many sign-up attempts. Please try again in a little while.",
+      user_already_exists: "auth.register.exists",
+      email_exists: "auth.register.exists",
+      weak_password: "auth.register.weakPassword",
+      email_address_invalid: "auth.register.emailInvalid",
+      email_address_not_authorized: "auth.register.emailNotAuthorized",
+      signup_disabled: "auth.register.disabled",
+      over_email_send_rate_limit: "auth.register.rateLimited",
     };
     const message =
       (error.code && byCode[error.code]) ??
       (error.status === 429
-        ? "Too many sign-up attempts. Please try again later."
+        ? "auth.register.rateLimited"
         : /sending .*email/i.test(error.message)
-          ? "We couldn't send the confirmation email. Please try again later."
-          : "We could not create your account. Please try again.");
+          ? "auth.register.emailFailed"
+          : "auth.register.failed");
     return data({ errors: {}, error: message, values: { fullName, email } }, { status: 400 });
   }
 
@@ -51,37 +53,39 @@ export default function Register({ actionData }: Route.ComponentProps) {
   const submitting = useNavigation().state === "submitting";
   const errors = (actionData?.errors ?? {}) as Record<string, string[] | undefined>;
   const values = (actionData?.values ?? {}) as Record<string, string>;
+  const t = useT();
+  const msg = useMsg();
   return (
     <AuthShell
-      title="Create your account"
-      description="Start planning your finances in minutes."
+      title={t("auth.register.heading")}
+      description={t("auth.register.subheading")}
       footer={
         <>
-          Already have an account?{" "}
+          {t("auth.register.haveAccount")}{" "}
           <Link to="/login" className="font-medium text-primary hover:underline">
-            Sign in
+            {t("auth.signIn")}
           </Link>
         </>
       }
     >
-      {actionData?.error && <FormAlert>{actionData.error}</FormAlert>}
+      {actionData?.error && <FormAlert>{msg(actionData.error)}</FormAlert>}
       <Form method="post" className="space-y-4" noValidate>
-        <Field label="Full name" error={errors.fullName}>
+        <Field label={t("auth.fullName")} error={errors.fullName}>
           {(p) => <Input {...p} name="fullName" autoComplete="name" required defaultValue={values.fullName} autoFocus />}
         </Field>
-        <Field label="Email" error={errors.email}>
+        <Field label={t("auth.email")} error={errors.email}>
           {(p) => <Input {...p} name="email" type="email" autoComplete="email" required defaultValue={values.email} />}
         </Field>
-        <Field label="Password" error={errors.password} hint="At least 8 characters with a letter and a number.">
+        <Field label={t("auth.password")} error={errors.password} hint={t("auth.passwordHint")}>
           {(p) => <PasswordInput {...p} name="password" autoComplete="new-password" required />}
         </Field>
-        <Field label="Confirm password" error={errors.confirmPassword}>
+        <Field label={t("auth.confirmPassword")} error={errors.confirmPassword}>
           {(p) => <PasswordInput {...p} name="confirmPassword" autoComplete="new-password" required />}
         </Field>
         <Button type="submit" size="lg" className="w-full" loading={submitting}>
-          Create account
+          {t("auth.register.submit")}
         </Button>
-        <p className="text-center text-xs text-muted-foreground">We'll send you an email to verify your address.</p>
+        <p className="text-center text-xs text-muted-foreground">{t("auth.register.emailNote")}</p>
       </Form>
     </AuthShell>
   );

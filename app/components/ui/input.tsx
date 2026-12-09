@@ -1,6 +1,7 @@
 import { forwardRef, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes, type ReactNode, useId } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "./cn";
+import { useMsg } from "~/hooks/use-i18n";
 
 const fieldBase =
   "w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground shadow-xs transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-3 focus:ring-[color-mix(in_srgb,var(--primary)_18%,transparent)] disabled:opacity-60 aria-[invalid=true]:border-danger";
@@ -49,6 +50,7 @@ export function Field({
   children: (props: { id: string; "aria-invalid"?: boolean; "aria-describedby"?: string }) => ReactNode;
 }) {
   const generated = useId();
+  const msg = useMsg();
   const id = idProp ?? generated;
   const err = Array.isArray(error) ? error[0] : error;
   const describedBy = err ? `${id}-error` : hint ? `${id}-hint` : undefined;
@@ -58,7 +60,7 @@ export function Field({
       {children({ id, "aria-invalid": err ? true : undefined, "aria-describedby": describedBy })}
       {err ? (
         <p id={`${id}-error`} className="text-xs text-danger" role="alert">
-          {err}
+          {msg(err)}
         </p>
       ) : hint ? (
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">

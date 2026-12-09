@@ -5,7 +5,9 @@ import type { Route } from "./+types/dashboard";
 import { getSupabase } from "~/lib/auth.server";
 import { getProfile, loaderError } from "~/lib/finance.server";
 import { getUser } from "~/lib/auth.server";
-import { addDays, addMonths, formatMonthLabel, hourIn, monthRange, relativeDays, startOfMonth, today } from "~/lib/dates";
+import { addDays, addMonths, hourIn, monthRange, startOfMonth, today } from "~/lib/dates";
+import { pageTitle } from "~/lib/meta";
+import { useT } from "~/hooks/use-i18n";
 import { dec, percent, sum, toChartNumber, toMoneyString } from "~/lib/money";
 import { pctChange, resolvePeriod } from "~/lib/periods";
 import { DASHBOARD_WIDGETS, type DashboardWidget } from "~/lib/validation";
@@ -25,19 +27,7 @@ import { PeriodFilter } from "~/components/period-filter";
 import { TransactionDialog } from "~/components/forms/transaction-form";
 import { Badge } from "~/components/ui/badge";
 
-export const meta: Route.MetaFunction = () => [{ title: "Dashboard — Ledgerly" }];
-
-const WIDGET_LABELS: Record<DashboardWidget, string> = {
-  stats: "Key figures",
-  incomeExpenses: "Income vs. expenses",
-  balanceHistory: "Balance history",
-  spendingByCategory: "Spending by category",
-  cashFlow: "Monthly cash flow",
-  budgetProgress: "Budget progress",
-  savingsProgress: "Savings progress",
-  upcomingBills: "Upcoming bills",
-  recentTransactions: "Recent transactions",
-};
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "nav.dashboard");
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const supabase = getSupabase(context);
@@ -155,18 +145,19 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 function CustomizeDialog({ open, onClose, widgets }: { open: boolean; onClose: () => void; widgets: DashboardWidget[] }) {
   const fetcher = useFetcher();
   const [selected, setSelected] = useState<Set<DashboardWidget>>(new Set(widgets));
+  const t = useT();
   useFetcherToast(fetcher, () => onClose());
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="Customize dashboard"
-      description="Choose which widgets appear on your dashboard."
+      title={t("dashboard.customizeTitle")}
+      description={t("dashboard.customizeText")}
       size="sm"
       footer={
         <>
           <Button variant="outline" onClick={() => setSelected(new Set(DASHBOARD_WIDGETS))}>
-            Show all
+            {t("dashboard.showAll")}
           </Button>
           <Button
             loading={fetcher.state !== "idle"}
@@ -177,7 +168,7 @@ function CustomizeDialog({ open, onClose, widgets }: { open: boolean; onClose: (
               )
             }
           >
-            Save
+            {t("common.save")}
           </Button>
         </>
       }
@@ -197,7 +188,7 @@ function CustomizeDialog({ open, onClose, widgets }: { open: boolean; onClose: (
                   })
                 }
               />
-              {WIDGET_LABELS[w]}
+              {t(`dashboard.widgets.${w}`)}
             </label>
           </li>
         ))}
@@ -209,13 +200,15 @@ function CustomizeDialog({ open, onClose, widgets }: { open: boolean; onClose: (
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
   const d = loaderData;
   const { profile, preferences, accounts, categories } = useAppData();
-  const { money, date } = useFormat();
+  const { money, date, month, relative } = useFormat();
+  const t = useT();
+  const periodLabel = t(`periods.${d.period.preset}`);
   const [customizing, setCustomizing] = useState(false);
   const [adding, setAdding] = useState(false);
   const show = new Set(preferences.dashboardWidgets);
   const fmt = (v: number) => money(v);
   const compact = (v: number) => money(v, undefined, { compact: true });
-  const labelFmt = (k: string) => (k.length === 4 ? k : formatMonthLabel(k));
+  const labelFmt = (k: string) => (k.length === 4 ? k : month(k));
   const accountsBase = accounts.filter((a) => a.currency === profile.currency && (!d.account || a.id === d.account));
   const totalBalance = sum(accountsBase.map((a) => a.balance));
   const otherCurrencyCount = accounts.filter((a) => a.currency !== profile.currency).length;
@@ -224,28 +217,28 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
 
   const sortedCats = [...d.categoryTotals].sort((a, b) => dec(b.total).cmp(a.total));
   const donut = sortedCats.slice(0, 6).map((c) => ({
-    name: c.category_id ? (catById.get(c.category_id)?.name ?? "Unknown") : "Uncategorized",
+    name: c.category_id ? (catById.get(c.category_id)?.name ?? t("common.unknown")) : t("common.uncategorized"),
     value: toChartNumber(c.total),
     color: c.category_id ? (catById.get(c.category_id)?.color ?? undefined) : "#94a3b8",
   }));
-  if (sortedCats.length > 6) donut.push({ name: "Other", value: toChartNumber(sum(sortedCats.slice(6).map((c) => c.total))), color: "#94a3b8" });
+  if (sortedCats.length > 6) donut.push({ name: t("common.other"), value: toChartNumber(sum(sortedCats.slice(6).map((c) => c.total))), color: "#94a3b8" });
 
   const firstName = profile.full_name?.split(" ")[0];
   const hour = hourIn(profile.timezone);
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const greeting = t(hour < 12 ? "dashboard.goodMorning" : hour < 18 ? "dashboard.goodAfternoon" : "dashboard.goodEvening");
 
   if (!accounts.length) {
     return (
       <>
-        <PageHeader title={`${greeting}${firstName ? `, ${firstName}` : ""}`} description="Let's set up your finance workspace." />
+        <PageHeader title={`${greeting}${firstName ? `, ${firstName}` : ""}`} description={t("dashboard.setupText")} />
         <Card>
           <EmptyState
             icon={Wallet}
-            title="Add your first account"
-            description="Accounts hold your balances. Add a checking account, cash, credit card or savings account to start tracking income and expenses."
+            title={t("dashboard.firstAccountTitle")}
+            description={t("dashboard.firstAccountText")}
             action={
               <Link to="/accounts" className={buttonClass("primary")}>
-                <Plus /> Create account
+                <Plus /> {t("accounts.form.create")}
               </Link>
             }
           />
@@ -258,14 +251,14 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
     <>
       <PageHeader
         title={`${greeting}${firstName ? `, ${firstName}` : ""}`}
-        description={`${d.period.label} · ${date(d.period.from)} – ${date(d.period.to)}`}
+        description={`${periodLabel} · ${date(d.period.from)} – ${date(d.period.to)}`}
         actions={
           <>
             <Button variant="outline" onClick={() => setCustomizing(true)}>
-              <LayoutGrid /> Customize
+              <LayoutGrid /> {t("dashboard.customize")}
             </Button>
             <Button onClick={() => setAdding(true)}>
-              <Plus /> Add transaction
+              <Plus /> {t("transactions.form.add")}
             </Button>
           </>
         }
@@ -277,39 +270,39 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
           account={d.account}
           extra={
             <div className="w-32">
-              <Select name="view" defaultValue={d.granularity} aria-label="Chart granularity">
-                <option value="monthly">Monthly</option>
-                <option value="yearly">Yearly</option>
+              <Select name="view" defaultValue={d.granularity} aria-label={t("dashboard.granularity")}>
+                <option value="monthly">{t("planning.types.monthly")}</option>
+                <option value="yearly">{t("planning.types.yearly")}</option>
               </Select>
             </div>
           }
         />
         {otherCurrencyCount > 0 && (
           <p className="text-xs text-muted-foreground">
-            Totals in {profile.currency}; {otherCurrencyCount} account{otherCurrencyCount === 1 ? "" : "s"} in other currencies shown separately.
+            {t("dashboard.otherCurrencies", { currency: profile.currency, count: otherCurrencyCount })}
           </p>
         )}
       </div>
 
       {show.has("stats") && (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Total balance" icon={Wallet} value={money(totalBalance)} footer={<span>{accountsBase.length} account{accountsBase.length === 1 ? "" : "s"}</span>} />
-          <StatCard label="Income" icon={TrendingUp} value={money(d.stats.income)} change={d.stats.incomeChange} changeLabel="vs. previous period" />
-          <StatCard label="Expenses" icon={TrendingDown} value={money(d.stats.expense)} change={d.stats.expenseChange} invertChange changeLabel="vs. previous period" />
-          <StatCard label="Net worth" icon={Scale} value={money(d.stats.netWorth)} footer={<Link to="/net-worth" className="hover:text-foreground">Assets − liabilities →</Link>} />
-          <StatCard label="Net cash flow" icon={ArrowRight} value={<span className={dec(d.stats.income).minus(d.stats.expense).isNegative() ? "text-danger" : ""}>{money(dec(d.stats.income).minus(d.stats.expense))}</span>} footer={<span>{d.period.label}</span>} />
-          <StatCard label="Total savings" icon={PiggyBank} value={money(d.stats.totalSavings)} footer={<Link to="/savings" className="hover:text-foreground">Across active goals →</Link>} />
+          <StatCard label={t("dashboard.totalBalance")} icon={Wallet} value={money(totalBalance)} footer={<span>{t("dashboard.accountCount", { count: accountsBase.length })}</span>} />
+          <StatCard label={t("txTypes.income")} icon={TrendingUp} value={money(d.stats.income)} change={d.stats.incomeChange} changeLabel={t("dashboard.vsPrevious")} />
+          <StatCard label={t("dashboard.expenses")} icon={TrendingDown} value={money(d.stats.expense)} change={d.stats.expenseChange} invertChange changeLabel={t("dashboard.vsPrevious")} />
+          <StatCard label={t("nav.netWorth")} icon={Scale} value={money(d.stats.netWorth)} footer={<Link to="/net-worth" className="hover:text-foreground">{t("dashboard.assetsMinusLiabilities")}</Link>} />
+          <StatCard label={t("dashboard.netCashFlow")} icon={ArrowRight} value={<span className={dec(d.stats.income).minus(d.stats.expense).isNegative() ? "text-danger" : ""}>{money(dec(d.stats.income).minus(d.stats.expense))}</span>} footer={<span>{periodLabel}</span>} />
+          <StatCard label={t("dashboard.totalSavings")} icon={PiggyBank} value={money(d.stats.totalSavings)} footer={<Link to="/savings" className="hover:text-foreground">{t("dashboard.acrossGoals")}</Link>} />
           <StatCard
-            label="Remaining budget"
+            label={t("dashboard.remainingBudget")}
             icon={Target}
             value={d.stats.hasBudgets ? <span className={dec(d.stats.remainingBudget).isNegative() ? "text-danger" : ""}>{money(d.stats.remainingBudget)}</span> : "—"}
-            footer={<Link to="/budgets" className="hover:text-foreground">{d.stats.hasBudgets ? "Current periods →" : "Create a budget →"}</Link>}
+            footer={<Link to="/budgets" className="hover:text-foreground">{d.stats.hasBudgets ? t("dashboard.currentPeriods") : t("dashboard.createBudgetLink")}</Link>}
           />
           <StatCard
-            label="Upcoming bills"
+            label={t("dashboard.widgets.upcomingBills")}
             icon={CalendarClock}
             value={money(sum(d.bills.filter((b) => b.next_due_date && b.next_due_date >= today()).map((b) => b.amount)))}
-            footer={<span>Next 30 days</span>}
+            footer={<span>{t("dashboard.next30")}</span>}
           />
         </div>
       )}
@@ -317,14 +310,14 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         {show.has("incomeExpenses") && (
           <Card>
-            <CardHeader title="Income vs. expenses" description={d.granularity === "yearly" ? "Per year" : "Per month"} />
+            <CardHeader title={t("dashboard.widgets.incomeExpenses")} description={d.granularity === "yearly" ? t("dashboard.perYear") : t("dashboard.perMonth")} />
             <CardBody>
               <BarsChart
                 data={d.flowSeries}
                 xKey="key"
                 series={[
-                  { key: "income", name: "Income", color: "var(--chart-2)" },
-                  { key: "expense", name: "Expenses", color: "var(--chart-1)" },
+                  { key: "income", name: t("txTypes.income"), color: "var(--chart-2)" },
+                  { key: "expense", name: t("dashboard.expenses"), color: "var(--chart-1)" },
                 ]}
                 format={fmt}
                 compactFormat={compact}
@@ -335,38 +328,38 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
         )}
         {show.has("balanceHistory") && (
           <Card>
-            <CardHeader title="Balance history" description={`Combined ${profile.currency} balance at period end`} />
+            <CardHeader title={t("dashboard.widgets.balanceHistory")} description={t("dashboard.balanceHistoryText", { currency: profile.currency })} />
             <CardBody>
-              <LinesChart area data={d.balanceSeries} xKey="key" series={[{ key: "balance", name: "Balance" }]} format={fmt} compactFormat={compact} labelFormat={labelFmt} />
+              <LinesChart area data={d.balanceSeries} xKey="key" series={[{ key: "balance", name: t("common.balance") }]} format={fmt} compactFormat={compact} labelFormat={labelFmt} />
             </CardBody>
           </Card>
         )}
         {show.has("spendingByCategory") && (
           <Card>
-            <CardHeader title="Spending by category" description={d.period.label} action={<Link to="/reports" className={buttonClass("ghost", "sm")}>Reports</Link>} />
+            <CardHeader title={t("dashboard.widgets.spendingByCategory")} description={periodLabel} action={<Link to="/reports" className={buttonClass("ghost", "sm")}>{t("dashboard.reports")}</Link>} />
             <CardBody>
               {donut.length ? (
-                <DonutChart data={donut} format={fmt} centerLabel="Spent" centerValue={compact(toChartNumber(d.stats.expense))} />
+                <DonutChart data={donut} format={fmt} centerLabel={t("dashboard.spent")} centerValue={compact(toChartNumber(d.stats.expense))} />
               ) : (
-                <EmptyState icon={Receipt} title="No expenses in this period" className="py-8" />
+                <EmptyState icon={Receipt} title={t("dashboard.noExpenses")} className="py-8" />
               )}
             </CardBody>
           </Card>
         )}
         {show.has("cashFlow") && (
           <Card>
-            <CardHeader title="Monthly cash flow" description="Net income minus expenses" />
+            <CardHeader title={t("dashboard.widgets.cashFlow")} description={t("dashboard.cashFlowText")} />
             <CardBody>
-              <BarsChart data={d.flowSeries} xKey="key" series={[{ key: "net", name: "Net cash flow" }]} format={fmt} compactFormat={compact} labelFormat={labelFmt} />
+              <BarsChart data={d.flowSeries} xKey="key" series={[{ key: "net", name: t("dashboard.netCashFlow") }]} format={fmt} compactFormat={compact} labelFormat={labelFmt} />
             </CardBody>
           </Card>
         )}
         {show.has("budgetProgress") && (
           <Card>
-            <CardHeader title="Budget progress" description="Current period" action={<Link to="/budgets" className={buttonClass("ghost", "sm")}>Manage</Link>} />
+            <CardHeader title={t("dashboard.widgets.budgetProgress")} description={t("dashboard.currentPeriod")} action={<Link to="/budgets" className={buttonClass("ghost", "sm")}>{t("common.manage")}</Link>} />
             <CardBody className="space-y-4">
               {d.budgets.length === 0 ? (
-                <EmptyState icon={Target} title="No budgets yet" className="py-6" action={<Link to="/budgets" className={buttonClass("outline", "sm")}>Create budget</Link>} />
+                <EmptyState icon={Target} title={t("budgets.empty")} className="py-6" action={<Link to="/budgets" className={buttonClass("outline", "sm")}>{t("budgets.create")}</Link>} />
               ) : (
                 d.budgets.slice(0, 6).map((b) => {
                   const pct = percent(b.spent, b.amount);
@@ -378,7 +371,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                           {money(b.spent)} / {money(b.amount)}
                         </span>
                       </div>
-                      <Progress value={pct} label={`${b.name} budget used`} tone={pct >= 100 ? "danger" : pct >= b.alert_percentage ? "warning" : "primary"} />
+                      <Progress value={pct} label={t("budgets.usedLabel", { name: b.name })} tone={pct >= 100 ? "danger" : pct >= b.alert_percentage ? "warning" : "primary"} />
                     </div>
                   );
                 })
@@ -388,10 +381,10 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
         )}
         {show.has("savingsProgress") && (
           <Card>
-            <CardHeader title="Savings progress" action={<Link to="/savings" className={buttonClass("ghost", "sm")}>All goals</Link>} />
+            <CardHeader title={t("dashboard.widgets.savingsProgress")} action={<Link to="/savings" className={buttonClass("ghost", "sm")}>{t("dashboard.allGoals")}</Link>} />
             <CardBody className="space-y-4">
               {d.goals.length === 0 ? (
-                <EmptyState icon={PiggyBank} title="No savings goals" className="py-6" action={<Link to="/savings" className={buttonClass("outline", "sm")}>Create goal</Link>} />
+                <EmptyState icon={PiggyBank} title={t("savings.empty")} className="py-6" action={<Link to="/savings" className={buttonClass("outline", "sm")}>{t("savings.create")}</Link>} />
               ) : (
                 d.goals.map((g) => {
                   const pct = percent(g.current_amount, g.target_amount);
@@ -399,14 +392,14 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                     <div key={g.id}>
                       <div className="mb-1.5 flex items-center justify-between text-[13px]">
                         <span className="flex items-center gap-2 font-medium">
-                          {g.name} {g.status === "paused" && <Badge>Paused</Badge>}
+                          {g.name} {g.status === "paused" && <Badge>{t("statuses.paused")}</Badge>}
                         </span>
                         <span className="tabular text-muted-foreground">{Math.round(pct)}%</span>
                       </div>
-                      <Progress value={pct} tone="success" label={`${g.name} progress`} />
+                      <Progress value={pct} tone="success" label={t("savings.progressLabel", { name: g.name })} />
                       <p className="tabular mt-1 text-xs text-muted-foreground">
-                        {money(g.current_amount)} of {money(g.target_amount)}
-                        {g.target_date && ` · by ${date(g.target_date)}`}
+                        {t("common.amountOf", { amount: money(g.current_amount), total: money(g.target_amount) })}
+                        {g.target_date && ` · ${t("savings.byDate", { date: date(g.target_date) })}`}
                       </p>
                     </div>
                   );
@@ -417,10 +410,10 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
         )}
         {show.has("upcomingBills") && (
           <Card>
-            <CardHeader title="Upcoming bills" description="Next 30 days" action={<Link to="/recurring" className={buttonClass("ghost", "sm")}>Manage</Link>} />
+            <CardHeader title={t("dashboard.widgets.upcomingBills")} description={t("dashboard.next30")} action={<Link to="/recurring" className={buttonClass("ghost", "sm")}>{t("common.manage")}</Link>} />
             <CardBody className="pt-3">
               {d.bills.length === 0 ? (
-                <EmptyState icon={CalendarClock} title="No upcoming bills" className="py-6" />
+                <EmptyState icon={CalendarClock} title={t("dashboard.noBills")} className="py-6" />
               ) : (
                 <ul className="divide-y divide-border">
                   {d.bills.map((b) => (
@@ -428,7 +421,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                       <div className="min-w-0">
                         <p className="truncate text-[13px] font-medium">{b.name}</p>
                         <p className="text-xs text-muted-foreground">
-                          {b.next_due_date && `${date(b.next_due_date)} · ${relativeDays(b.next_due_date)}`}
+                          {b.next_due_date && `${date(b.next_due_date)} · ${relative(b.next_due_date)}`}
                         </p>
                       </div>
                       <Amount className={b.next_due_date && b.next_due_date < today() ? "text-danger" : undefined}>
@@ -443,25 +436,25 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
         )}
         {show.has("recentTransactions") && (
           <Card>
-            <CardHeader title="Recent transactions" action={<Link to="/transactions" className={buttonClass("ghost", "sm")}>View all</Link>} />
+            <CardHeader title={t("dashboard.widgets.recentTransactions")} action={<Link to="/transactions" className={buttonClass("ghost", "sm")}>{t("common.viewAll")}</Link>} />
             <CardBody className="pt-3">
               {d.recent.length === 0 ? (
-                <EmptyState icon={Receipt} title="No transactions yet" className="py-6" action={<Button size="sm" variant="outline" onClick={() => setAdding(true)}>Add transaction</Button>} />
+                <EmptyState icon={Receipt} title={t("transactions.empty")} className="py-6" action={<Button size="sm" variant="outline" onClick={() => setAdding(true)}>{t("transactions.form.add")}</Button>} />
               ) : (
                 <ul className="divide-y divide-border">
-                  {d.recent.map((t) => (
-                    <li key={t.id} className="flex items-center gap-3 py-2.5">
-                      <TxTypeIcon type={t.type} />
+                  {d.recent.map((tx) => (
+                    <li key={tx.id} className="flex items-center gap-3 py-2.5">
+                      <TxTypeIcon type={tx.type} />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium">{t.description}</p>
+                        <p className="truncate text-[13px] font-medium">{tx.description}</p>
                         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                          {date(t.transaction_date)} ·{" "}
-                          {t.type === "transfer" ? "Transfer" : <CategoryBadge category={t.category_id ? catById.get(t.category_id) : null} />}
+                          {date(tx.transaction_date)} ·{" "}
+                          {tx.type === "transfer" ? t("txTypes.transfer") : <CategoryBadge category={tx.category_id ? catById.get(tx.category_id) : null} />}
                         </p>
                       </div>
-                      <Amount type={t.type}>
-                        {t.type === "expense" ? "−" : t.type === "income" ? "+" : ""}
-                        {money(t.amount, accName.get(t.account_id)?.currency)}
+                      <Amount type={tx.type}>
+                        {tx.type === "expense" ? "−" : tx.type === "income" ? "+" : ""}
+                        {money(tx.amount, accName.get(tx.account_id)?.currency)}
                       </Amount>
                     </li>
                   ))}
@@ -473,7 +466,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
       </div>
       {preferences.dashboardWidgets.length === 0 && (
         <Card>
-          <EmptyState icon={LayoutGrid} title="All widgets are hidden" action={<Button onClick={() => setCustomizing(true)}>Customize dashboard</Button>} />
+          <EmptyState icon={LayoutGrid} title={t("dashboard.allHidden")} action={<Button onClick={() => setCustomizing(true)}>{t("dashboard.customizeTitle")}</Button>} />
         </Card>
       )}
       <CustomizeDialog key={String(customizing)} open={customizing} onClose={() => setCustomizing(false)} widgets={preferences.dashboardWidgets} />

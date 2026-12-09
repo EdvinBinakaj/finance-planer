@@ -16,8 +16,10 @@ import { Dialog } from "~/components/ui/dialog";
 import { Field, Input, Textarea } from "~/components/ui/input";
 import { ConfirmAction } from "~/components/ui/confirm-dialog";
 import { cn } from "~/components/ui/cn";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Financial notes — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "nav.notes");
 
 const NOTE_STYLE: Record<(typeof NOTE_COLORS)[number], { swatch: string; tint: string }> = {
   default: { swatch: "var(--muted-foreground)", tint: "transparent" },
@@ -49,16 +51,16 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (intent === "create") {
       const { error } = await supabase.from("financial_notes").insert({ ...parsed.data, user_id: user.id });
       if (error) return failDb(error, intent);
-      return ok("Note created", { intent });
+      return ok("notes.msg.created", { intent });
     }
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid note");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.from("financial_notes").update(parsed.data).eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Note saved", { intent });
+    return ok("notes.msg.saved", { intent });
   }
   const id = uuid.safeParse(form.get("id"));
-  if (!id.success) return fail("Invalid note");
+  if (!id.success) return fail("errors.notFound");
   if (intent === "pin") {
     const { error } = await supabase.from("financial_notes").update({ is_pinned: str(form.get("pinned")) === "true" }).eq("id", id.data);
     if (error) return failDb(error, intent);
@@ -67,12 +69,13 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (intent === "delete") {
     const { error } = await supabase.from("financial_notes").delete().eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Note deleted", { intent });
+    return ok("notes.msg.deleted", { intent });
   }
-  throw data("Unknown action", { status: 400 });
+  throw data("errors.unknownAction", { status: 400 });
 }
 
 function NoteDialog({ open, onClose, note }: { open: boolean; onClose: () => void; note?: FinancialNoteRow | null }) {
+  const t = useT();
   const fetcher = useFetcher();
   useFetcherToast(fetcher, () => onClose());
   const errors = fieldErrors(fetcher.data);
@@ -83,17 +86,17 @@ function NoteDialog({ open, onClose, note }: { open: boolean; onClose: () => voi
       open={open}
       onClose={onClose}
       size="lg"
-      title={editing ? "Edit note" : "New note"}
+      title={editing ? t("notes.editTitle") : t("notes.new")}
       footer={
         <>
           <Button variant="ghost" className="mr-auto" onClick={() => setPinned((p) => !p)} aria-pressed={pinned}>
-            {pinned ? <PinOff /> : <Pin />} {pinned ? "Unpin" : "Pin note"}
+            {pinned ? <PinOff /> : <Pin />} {pinned ? t("notes.unpin") : t("notes.pin")}
           </Button>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="note-form" loading={fetcher.state !== "idle"}>
-            {editing ? "Save" : "Create note"}
+            {editing ? t("common.save") : t("notes.create")}
           </Button>
         </>
       }
@@ -102,14 +105,14 @@ function NoteDialog({ open, onClose, note }: { open: boolean; onClose: () => voi
         <input type="hidden" name="intent" value={editing ? "update" : "create"} />
         {editing && <input type="hidden" name="id" value={note.id} />}
         <input type="hidden" name="is_pinned" value={String(pinned)} />
-        <Field label="Title" error={errors.title}>
-          {(p) => <Input {...p} name="title" defaultValue={note?.title} placeholder="e.g. Tax deductions 2026" autoFocus />}
+        <Field label={t("common.title")} error={errors.title}>
+          {(p) => <Input {...p} name="title" defaultValue={note?.title} placeholder={t("notes.titlePlaceholder")} autoFocus />}
         </Field>
-        <Field label="Content" error={errors.content}>
-          {(p) => <Textarea {...p} name="content" rows={10} defaultValue={note?.content ?? ""} placeholder="Write anything…" />}
+        <Field label={t("notes.content")} error={errors.content}>
+          {(p) => <Textarea {...p} name="content" rows={10} defaultValue={note?.content ?? ""} placeholder={t("notes.contentPlaceholder")} />}
         </Field>
         <fieldset>
-          <legend className="mb-1.5 text-[13px] font-medium">Color</legend>
+          <legend className="mb-1.5 text-[13px] font-medium">{t("common.color")}</legend>
           <div className="flex gap-2">
             {NOTE_COLORS.map((c) => (
               <label key={c} className="cursor-pointer">
@@ -118,7 +121,7 @@ function NoteDialog({ open, onClose, note }: { open: boolean; onClose: () => voi
                   className="block size-6 rounded-full border border-border ring-offset-2 ring-offset-[var(--popover)] peer-checked:ring-2 peer-checked:ring-[var(--ring)] peer-focus-visible:ring-2"
                   style={{ background: c === "default" ? "var(--card)" : NOTE_STYLE[c].swatch }}
                 />
-                <span className="sr-only">{c}</span>
+                <span className="sr-only">{t(`notes.colors.${c}`)}</span>
               </label>
             ))}
           </div>
@@ -129,6 +132,7 @@ function NoteDialog({ open, onClose, note }: { open: boolean; onClose: () => voi
 }
 
 function NoteCard({ note, onEdit }: { note: FinancialNoteRow; onEdit: () => void }) {
+  const t = useT();
   const { date } = useFormat();
   const fetcher = useFetcher();
   useFetcherToast(fetcher);
@@ -146,7 +150,7 @@ function NoteCard({ note, onEdit }: { note: FinancialNoteRow; onEdit: () => void
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label={pinned ? `Unpin ${note.title}` : `Pin ${note.title}`}
+          aria-label={pinned ? t("notes.unpinNamed", { name: note.title }) : t("notes.pinNamed", { name: note.title })}
           onClick={() => fetcher.submit({ intent: "pin", id: note.id, pinned: String(!pinned) }, { method: "post" })}
           className={pinned ? "text-primary" : "opacity-0 group-hover:opacity-100 focus:opacity-100"}
         >
@@ -155,17 +159,17 @@ function NoteCard({ note, onEdit }: { note: FinancialNoteRow; onEdit: () => void
       </div>
       {note.content && <p className="line-clamp-6 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/80">{note.content}</p>}
       <div className="mt-auto flex items-center justify-between pt-2 text-xs text-muted-foreground">
-        <span>Edited {date(note.updated_at.slice(0, 10))}</span>
+        <span>{t("notes.edited", { date: date(note.updated_at.slice(0, 10)) })}</span>
         <span className="flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-          <Button size="icon-sm" variant="ghost" aria-label={`Edit ${note.title}`} onClick={onEdit}>
+          <Button size="icon-sm" variant="ghost" aria-label={t("common.editItem", { name: note.title })} onClick={onEdit}>
             <Pencil />
           </Button>
           <ConfirmAction
-            title="Delete note?"
-            description={`"${note.title}" will be permanently deleted.`}
+            title={t("notes.deleteTitle")}
+            description={t("notes.deleteText", { name: note.title })}
             fields={{ intent: "delete", id: note.id }}
             trigger={(open) => (
-              <Button size="icon-sm" variant="ghost" aria-label={`Delete ${note.title}`} onClick={open}>
+              <Button size="icon-sm" variant="ghost" aria-label={t("common.deleteItem", { name: note.title })} onClick={open}>
                 <Trash2 />
               </Button>
             )}
@@ -177,6 +181,7 @@ function NoteCard({ note, onEdit }: { note: FinancialNoteRow; onEdit: () => void
 }
 
 export default function Notes({ loaderData }: Route.ComponentProps) {
+  const t = useT();
   const { notes, q } = loaderData;
   const submit = useSubmit();
   const timer = useRef<number | undefined>(undefined);
@@ -187,11 +192,11 @@ export default function Notes({ loaderData }: Route.ComponentProps) {
   return (
     <>
       <PageHeader
-        title="Financial notes"
-        description="Ideas, reminders and decisions about your money."
+        title={t("nav.notes")}
+        description={t("notes.description")}
         actions={
           <Button onClick={() => setCreating(true)}>
-            <Plus /> New note
+            <Plus /> {t("notes.new")}
           </Button>
         }
       />
@@ -201,8 +206,8 @@ export default function Notes({ loaderData }: Route.ComponentProps) {
           name="q"
           type="search"
           defaultValue={q}
-          placeholder="Search notes…"
-          aria-label="Search notes"
+          placeholder={t("notes.searchPlaceholder")}
+          aria-label={t("notes.search")}
           className="pl-9"
           onChange={(e) => {
             const form = e.currentTarget.form;
@@ -215,12 +220,12 @@ export default function Notes({ loaderData }: Route.ComponentProps) {
         <Card>
           <EmptyState
             icon={NotebookPen}
-            title={q ? "No notes match your search" : "No notes yet"}
-            description={q ? "Try a different search term." : "Capture thoughts about taxes, big purchases, or financial decisions."}
+            title={q ? t("notes.noMatches") : t("notes.empty")}
+            description={q ? t("notes.tryOther") : t("notes.emptyText")}
             action={
               !q && (
                 <Button onClick={() => setCreating(true)}>
-                  <Plus /> New note
+                  <Plus /> {t("notes.new")}
                 </Button>
               )
             }
@@ -231,7 +236,7 @@ export default function Notes({ loaderData }: Route.ComponentProps) {
           {pinned.length > 0 && (
             <section>
               <h2 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <Pin className="size-3.5" /> Pinned
+                <Pin className="size-3.5" /> {t("notes.pinned")}
               </h2>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {pinned.map((n) => (
@@ -242,7 +247,7 @@ export default function Notes({ loaderData }: Route.ComponentProps) {
           )}
           {others.length > 0 && (
             <section>
-              {pinned.length > 0 && <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Other notes</h2>}
+              {pinned.length > 0 && <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("notes.others")}</h2>}
               <div className={cn("grid gap-4 sm:grid-cols-2 xl:grid-cols-3")}>
                 {others.map((n) => (
                   <NoteCard key={n.id} note={n} onEdit={() => setEditing(n)} />

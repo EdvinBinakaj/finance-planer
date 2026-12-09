@@ -4,6 +4,8 @@ import { AlertTriangle } from "lucide-react";
 import { Dialog } from "./dialog";
 import { Button } from "./button";
 import { useToast } from "./toast";
+import { useTranslation } from "react-i18next";
+import { useMsg } from "~/hooks/use-i18n";
 
 /**
  * Destructive action guarded by a confirmation dialog. Submits `fields`
@@ -13,7 +15,7 @@ export function ConfirmAction({
   trigger,
   title,
   description,
-  confirmLabel = "Delete",
+  confirmLabel,
   action,
   fields,
   successMessage,
@@ -38,8 +40,10 @@ export function ConfirmAction({
   const [innerOpen, setInnerOpen] = useState(false);
   const open = controlledOpen ?? innerOpen;
   const setOpen = (v: boolean) => (onOpenChange ? onOpenChange(v) : setInnerOpen(v));
-  const fetcher = useFetcher<{ ok?: boolean; error?: string; message?: string }>();
+  const fetcher = useFetcher<{ ok?: boolean; error?: string; message?: string; params?: Record<string, string | number> }>();
   const toast = useToast();
+  const msg = useMsg();
+  const { t } = useTranslation();
   const wasSubmitting = useRef(false);
 
   useEffect(() => {
@@ -49,9 +53,9 @@ export function ConfirmAction({
     }
     if (!wasSubmitting.current) return;
     wasSubmitting.current = false;
-    if (fetcher.data?.error) toast.error(fetcher.data.error);
+    if (fetcher.data?.error) toast.error(msg(fetcher.data.error, fetcher.data.params));
     else {
-      if (successMessage || fetcher.data?.message) toast.success(fetcher.data?.message ?? successMessage!);
+      if (successMessage || fetcher.data?.message) toast.success(fetcher.data?.message ? msg(fetcher.data.message, fetcher.data.params) : successMessage!);
       setOpen(false);
       onDone?.();
     }
@@ -69,14 +73,14 @@ export function ConfirmAction({
         footer={
           <>
             <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button
               variant={tone === "danger" ? "danger" : "primary"}
               loading={fetcher.state !== "idle"}
               onClick={() => fetcher.submit(fields, { method: "post", action })}
             >
-              {confirmLabel}
+              {confirmLabel ?? t("common.delete")}
             </Button>
           </>
         }

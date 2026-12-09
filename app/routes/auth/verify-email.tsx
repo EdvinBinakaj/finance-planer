@@ -6,8 +6,11 @@ import { Button } from "~/components/ui/button";
 import { Field, Input } from "~/components/ui/input";
 import { getSupabase } from "~/lib/auth.server";
 import { ForgotPasswordSchema, parseForm } from "~/lib/validation";
+import { Trans } from "react-i18next";
+import { pageTitle } from "~/lib/meta";
+import { useMsg, useT } from "~/hooks/use-i18n";
 
-export const meta: Route.MetaFunction = () => [{ title: "Verify your email — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "auth.verify.title");
 
 export async function action({ request, context }: Route.ActionArgs) {
   const parsed = parseForm(ForgotPasswordSchema, await request.formData());
@@ -20,7 +23,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   });
   if (error) {
     return data(
-      { errors: {}, sent: false, error: error.status === 429 ? "Please wait a minute before requesting another email." : "Could not resend the email." },
+      { errors: {}, sent: false, error: error.status === 429 ? "auth.verify.rateLimited" : "auth.verify.failed" },
       { status: 400 },
     );
   }
@@ -32,36 +35,36 @@ export default function VerifyEmail({ actionData }: Route.ComponentProps) {
   const email = params.get("email") ?? "";
   const submitting = useNavigation().state === "submitting";
   const errors = (actionData?.errors ?? {}) as Record<string, string[] | undefined>;
+  const t = useT();
+  const msg = useMsg();
   return (
     <AuthShell
-      title="Check your inbox"
+      title={t("auth.verify.heading")}
       description={
         email ? (
-          <>
-            We sent a verification link to <span className="font-medium text-foreground">{email}</span>. Click it to activate your account.
-          </>
+          <Trans i18nKey="auth.verify.sentTo" values={{ email }} components={{ strong: <span className="font-medium text-foreground" /> }} />
         ) : (
-          "We sent you a verification link. Click it to activate your account."
+          t("auth.verify.sent")
         )
       }
       footer={
         <Link to="/login" className="font-medium text-primary hover:underline">
-          Back to sign in
+          {t("auth.backToSignIn")}
         </Link>
       }
     >
       <div className="mb-6 flex size-12 items-center justify-center rounded-xl bg-accent text-accent-foreground">
         <MailCheck className="size-6" aria-hidden />
       </div>
-      {actionData?.sent && <FormAlert tone="success">A new verification email has been sent.</FormAlert>}
-      {actionData?.error && <FormAlert>{actionData.error}</FormAlert>}
+      {actionData?.sent && <FormAlert tone="success">{t("auth.verify.resent")}</FormAlert>}
+      {actionData?.error && <FormAlert>{msg(actionData.error)}</FormAlert>}
       <Form method="post" className="space-y-3" noValidate>
-        <p className="text-[13px] text-muted-foreground">Didn't get it? Check spam, or resend the email.</p>
-        <Field label="Email" error={errors.email}>
+        <p className="text-[13px] text-muted-foreground">{t("auth.verify.didntGetIt")}</p>
+        <Field label={t("auth.email")} error={errors.email}>
           {(p) => <Input {...p} name="email" type="email" defaultValue={email} required />}
         </Field>
         <Button type="submit" variant="outline" className="w-full" loading={submitting}>
-          Resend verification email
+          {t("auth.resendVerification")}
         </Button>
       </Form>
     </AuthShell>

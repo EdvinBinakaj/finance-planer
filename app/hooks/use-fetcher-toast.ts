@@ -1,8 +1,11 @@
 import { useEffect, useRef } from "react";
 import type { FetcherWithComponents } from "react-router";
 import { useToast } from "~/components/ui/toast";
+import { useMsg } from "./use-i18n";
 
-type Result = { ok?: boolean; message?: string; error?: string; errors?: Record<string, string[] | undefined> } | undefined;
+type Result =
+  | { ok?: boolean; message?: string; error?: string; params?: Record<string, string | number>; errors?: Record<string, string[] | undefined> }
+  | undefined;
 
 /**
  * Shows a toast when a fetcher submission completes and runs onSuccess.
@@ -10,6 +13,7 @@ type Result = { ok?: boolean; message?: string; error?: string; errors?: Record<
  */
 export function useFetcherToast(fetcher: FetcherWithComponents<unknown>, onSuccess?: (data: Result) => void) {
   const toast = useToast();
+  const msg = useMsg();
   const busy = useRef(false);
   const cb = useRef(onSuccess);
   cb.current = onSuccess;
@@ -23,11 +27,11 @@ export function useFetcherToast(fetcher: FetcherWithComponents<unknown>, onSucce
     const d = fetcher.data as Result;
     if (!d) return;
     if (d.ok) {
-      if (d.message) toast.success(d.message);
+      if (d.message) toast.success(msg(d.message, d.params));
       cb.current?.(d);
-    } else if (d.error) toast.error(d.error);
-    else if (d.errors && !Object.keys(d.errors).length) toast.error("Please check the form.");
-  }, [fetcher.state, fetcher.data, toast]);
+    } else if (d.error) toast.error(msg(d.error, d.params));
+    else if (d.errors && !Object.keys(d.errors).length) toast.error(msg("errors.checkForm"));
+  }, [fetcher.state, fetcher.data, toast, msg]);
 }
 
 export function fieldErrors(data: unknown): Record<string, string[] | undefined> {

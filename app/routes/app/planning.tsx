@@ -7,7 +7,7 @@ import { fail, failDb, getAccountsWithBalances, invalid, loaderError, ok, str, t
 import { parseForm, PlanSchema, uuid } from "~/lib/validation";
 import type { FinancialPlanRow } from "~/lib/database.types";
 import { dec, sum, toChartNumber } from "~/lib/money";
-import { addMonths, endOfMonth, endOfYear, formatMonthLabel, startOfMonth, startOfYear, today } from "~/lib/dates";
+import { addMonths, endOfMonth, endOfYear, startOfMonth, startOfYear, today } from "~/lib/dates";
 import { useAppData, useFormat } from "~/hooks/use-app-data";
 import { fieldErrors, useFetcherToast } from "~/hooks/use-fetcher-toast";
 import { PageHeader } from "~/components/ui/page-header";
@@ -21,8 +21,10 @@ import { ConfirmAction } from "~/components/ui/confirm-dialog";
 import { Badge } from "~/components/ui/badge";
 import { LinesChart } from "~/components/charts";
 import { PlanDialog } from "~/components/forms/plan-form";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Financial planning — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "nav.planning");
 
 const money2 = /^-?\d{1,12}(\.\d{1,2})?$/;
 const pct = /^-?\d{1,3}(\.\d{1,2})?$/;
@@ -108,25 +110,26 @@ export async function action({ request, context }: Route.ActionArgs) {
       throw redirect(`/planning/${plan.id}`);
     }
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid plan");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.from("financial_plans").update(d).eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Plan updated", { intent });
+    return ok("planning.msg.updated", { intent });
   }
   if (intent === "delete") {
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid plan");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.rpc("delete_financial_plan", { p_plan: id.data });
     if (error) return failDb(error, intent);
-    return ok("Plan deleted", { intent });
+    return ok("planning.msg.deleted", { intent });
   }
-  throw data("Unknown action", { status: 400 });
+  throw data("errors.unknownAction", { status: 400 });
 }
 
 export default function Planning({ loaderData }: Route.ComponentProps) {
+  const t = useT();
   const { plans, summary, assumptions, projection, endBalance } = loaderData;
   const { profile } = useAppData();
-  const { money, date } = useFormat();
+  const { money, date, month } = useFormat();
   const submit = useSubmit();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<FinancialPlanRow | null>(null);
@@ -135,11 +138,11 @@ export default function Planning({ loaderData }: Route.ComponentProps) {
   return (
     <>
       <PageHeader
-        title="Financial planning"
-        description="Plan income, expenses, purchases and milestones — then compare with what actually happened."
+        title={t("nav.planning")}
+        description={t("planning.description")}
         actions={
           <Button onClick={() => setCreating(true)}>
-            <Plus /> New plan
+            <Plus /> {t("planning.new")}
           </Button>
         }
       />
@@ -148,11 +151,11 @@ export default function Planning({ loaderData }: Route.ComponentProps) {
         <Card className="mb-4">
           <EmptyState
             icon={CalendarRange}
-            title="No plans yet"
-            description="Create a monthly or yearly plan with expected income, expenses, savings, purchases and milestones."
+            title={t("planning.empty")}
+            description={t("planning.emptyText")}
             action={
               <Button onClick={() => setCreating(true)}>
-                <Plus /> New plan
+                <Plus /> {t("planning.new")}
               </Button>
             }
           />
@@ -172,11 +175,11 @@ export default function Planning({ loaderData }: Route.ComponentProps) {
                     </p>
                   </Link>
                   <div className="relative z-10 flex items-center gap-1">
-                    <Badge tone={p.status === "active" ? "primary" : "neutral"}>{p.status}</Badge>
+                    <Badge tone={p.status === "active" ? "primary" : "neutral"}>{t(`statuses.${p.status}`)}</Badge>
                     <Dropdown
-                      label={`${p.name} actions`}
+                      label={t("common.actionsFor", { name: p.name })}
                       trigger={(tp) => (
-                        <Button variant="ghost" size="icon-sm" aria-label={`${p.name} actions`} {...tp}>
+                        <Button variant="ghost" size="icon-sm" aria-label={t("common.actionsFor", { name: p.name })} {...tp}>
                           <MoreHorizontal />
                         </Button>
                       )}
@@ -184,11 +187,11 @@ export default function Planning({ loaderData }: Route.ComponentProps) {
                       {(close) => (
                         <>
                           <DropdownItem icon={<Pencil />} onSelect={() => (close(), setEditing(p))}>
-                            Edit
+                            {t("common.edit")}
                           </DropdownItem>
                           <DropdownSeparator />
                           <DropdownItem danger icon={<Trash2 />} onSelect={() => (close(), setDeleting(p.id))}>
-                            Delete
+                            {t("common.delete")}
                           </DropdownItem>
                         </>
                       )}
@@ -197,21 +200,21 @@ export default function Planning({ loaderData }: Route.ComponentProps) {
                 </div>
                 <dl className="grid grid-cols-3 gap-2 text-xs">
                   <div>
-                    <dt className="text-muted-foreground">Income</dt>
+                    <dt className="text-muted-foreground">{t("txTypes.income")}</dt>
                     <dd className="tabular font-medium text-success">{money(s?.income ?? 0)}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Outflow</dt>
+                    <dt className="text-muted-foreground">{t("planning.outflow")}</dt>
                     <dd className="tabular font-medium">{money(s?.outflow ?? 0)}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Savings</dt>
+                    <dt className="text-muted-foreground">{t("planning.savings")}</dt>
                     <dd className="tabular font-medium">{money(s?.savings ?? 0)}</dd>
                   </div>
                 </dl>
                 <div className="mt-auto flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
                   <span>{s?.count ?? 0} planned items</span>
-                  <span className={`tabular font-medium ${net.isNegative() ? "text-danger" : "text-foreground"}`}>Net {money(net)}</span>
+                  <span className={`tabular font-medium ${net.isNegative() ? "text-danger" : "text-foreground"}`}>{t("planning.net", { amount: money(net) })}</span>
                 </div>
               </div>
             );
@@ -223,10 +226,10 @@ export default function Planning({ loaderData }: Route.ComponentProps) {
         <CardHeader
           title={
             <span className="flex items-center gap-2">
-              <LineChartIcon className="size-4 text-primary" aria-hidden /> Balance projection <Badge tone="warning">Forecast</Badge>
+              <LineChartIcon className="size-4 text-primary" aria-hidden /> {t("planning.projection")} <Badge tone="warning">{t("planning.forecast")}</Badge>
             </span>
           }
-          description={`Based on your assumptions below — not actual data. Values in ${profile.currency}.`}
+          description={t("planning.projectionText", { currency: profile.currency })}
         />
         <CardBody>
           <Form
@@ -238,25 +241,25 @@ export default function Planning({ loaderData }: Route.ComponentProps) {
               form.dataset.t = String(window.setTimeout(() => submit(form, { replace: true, preventScrollReset: true }), 350));
             }}
           >
-            <Field label="Starting balance" hint="Current balance of your accounts">
+            <Field label={t("planning.startBalance")} hint={t("planning.startBalanceHint")}>
               {(p) => <Input {...p} name="start" inputMode="decimal" className="tabular" defaultValue={assumptions.start} />}
             </Field>
-            <Field label="Monthly income" hint="Default: recurring income">
+            <Field label={t("planning.monthlyIncome")} hint={t("planning.monthlyIncomeHint")}>
               {(p) => <Input {...p} name="income" inputMode="decimal" className="tabular" defaultValue={assumptions.income} />}
             </Field>
-            <Field label="Monthly expenses" hint="Default: recurring bills">
+            <Field label={t("planning.monthlyExpenses")} hint={t("planning.monthlyExpensesHint")}>
               {(p) => <Input {...p} name="expenses" inputMode="decimal" className="tabular" defaultValue={assumptions.expenses} />}
             </Field>
-            <Field label="Annual growth (%)" hint="e.g. interest / returns">
+            <Field label={t("planning.growth")} hint={t("planning.growthHint")}>
               {(p) => <Input {...p} name="growth" inputMode="decimal" className="tabular" defaultValue={assumptions.growth} />}
             </Field>
-            <Field label="Horizon">
+            <Field label={t("planning.horizon")}>
               {(p) => (
                 <Select {...p} name="months" defaultValue={assumptions.months}>
-                  <option value="12">12 months</option>
-                  <option value="24">2 years</option>
-                  <option value="36">3 years</option>
-                  <option value="60">5 years</option>
+                  <option value="12">{t("planning.months", { count: 12 })}</option>
+                  <option value="24">{t("planning.years", { count: 2 })}</option>
+                  <option value="36">{t("planning.years", { count: 3 })}</option>
+                  <option value="60">{t("planning.years", { count: 5 })}</option>
                 </Select>
               )}
             </Field>
@@ -265,12 +268,12 @@ export default function Planning({ loaderData }: Route.ComponentProps) {
             data={projection}
             xKey="month"
             series={[
-              { key: "balance", name: "Projected balance", dashed: true },
-              { key: "contributions", name: "Without growth", color: "var(--muted-foreground)", dashed: true },
+              { key: "balance", name: t("planning.projected"), dashed: true },
+              { key: "contributions", name: t("planning.withoutGrowth"), color: "var(--muted-foreground)", dashed: true },
             ]}
             format={(v) => money(v)}
             compactFormat={(v) => money(v, undefined, { compact: true })}
-            labelFormat={(m) => formatMonthLabel(m)}
+            labelFormat={(m) => month(m)}
             height={280}
           />
           <p className="mt-3 text-[13px] text-muted-foreground">
@@ -284,8 +287,8 @@ export default function Planning({ loaderData }: Route.ComponentProps) {
       <ConfirmAction
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete plan?"
-        description="The plan and all its planned items are deleted. Actual transactions are not affected."
+        title={t("planning.deleteTitle")}
+        description={t("planning.deleteText")}
         fields={{ intent: "delete", id: deleting ?? "" }}
       />
     </>

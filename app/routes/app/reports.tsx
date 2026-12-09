@@ -6,7 +6,6 @@ import { getProfile } from "~/lib/finance.server";
 import { resolvePeriod } from "~/lib/periods";
 import { buildReport } from "~/lib/reports.server";
 import { dec, percent, toChartNumber } from "~/lib/money";
-import { formatMonthLabel } from "~/lib/dates";
 import { useAppData, useFormat } from "~/hooks/use-app-data";
 import { PageHeader } from "~/components/ui/page-header";
 import { Button, buttonClass } from "~/components/ui/button";
@@ -16,8 +15,10 @@ import { Progress } from "~/components/ui/progress";
 import { BarsChart, DonutChart, LinesChart, SERIES } from "~/components/charts";
 import { PeriodFilter } from "~/components/period-filter";
 import { cn } from "~/components/ui/cn";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Reports & analytics — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "nav.reports");
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const supabase = getSupabase(context);
@@ -38,15 +39,17 @@ function ExportLink({ report, query }: { report: string; query: string }) {
 }
 
 function CategoryTable({ rows, money }: { rows: { name: string; total: string; share: number; count: number; color: string | null }[]; money: (v: string) => string }) {
-  if (!rows.length) return <p className="py-8 text-center text-sm text-muted-foreground">No data in this period.</p>;
+  const t = useT();
+  const catLabel = useCatLabel();
+  if (!rows.length) return <p className="py-8 text-center text-sm text-muted-foreground">{t("reports.noData")}</p>;
   return (
     <table className="w-full text-[13px]">
       <thead className="text-left text-xs text-muted-foreground">
         <tr>
-          <th className="py-1.5 font-medium">Category</th>
-          <th className="py-1.5 text-right font-medium">Transactions</th>
-          <th className="py-1.5 text-right font-medium">Share</th>
-          <th className="py-1.5 text-right font-medium">Total</th>
+          <th className="py-1.5 font-medium">{t("common.category")}</th>
+          <th className="py-1.5 text-right font-medium">{t("nav.transactions")}</th>
+          <th className="py-1.5 text-right font-medium">{t("reports.share")}</th>
+          <th className="py-1.5 text-right font-medium">{t("common.total")}</th>
         </tr>
       </thead>
       <tbody>
@@ -55,7 +58,7 @@ function CategoryTable({ rows, money }: { rows: { name: string; total: string; s
             <td className="py-2">
               <span className="flex items-center gap-2">
                 <span className="size-2.5 rounded-sm" style={{ background: r.color ?? "#94a3b8" }} />
-                {r.name}
+                {catLabel(r.name)}
               </span>
             </td>
             <td className="tabular py-2 text-right text-muted-foreground">{r.count}</td>
@@ -68,13 +71,21 @@ function CategoryTable({ rows, money }: { rows: { name: string; total: string; s
   );
 }
 
+/** Server rows use English placeholders for missing categories (also used by the CSV export). */
+function useCatLabel() {
+  const t = useT();
+  return (name: string) => (name === "Uncategorized" ? t("common.uncategorized") : name === "Unknown" ? t("common.unknown") : name);
+}
+
 export default function Reports({ loaderData }: Route.ComponentProps) {
+  const t = useT();
+  const catLabel = useCatLabel();
   const { period, account, report: r } = loaderData;
   const { accounts, profile } = useAppData();
-  const { money, date } = useFormat();
+  const { money, date, month } = useFormat();
   const fmt = (v: number) => money(v);
   const compact = (v: number) => money(v, undefined, { compact: true });
-  const label = (m: string) => formatMonthLabel(m);
+  const label = (m: string) => month(m);
   const query = useMemo(() => {
     const p = new URLSearchParams({ range: period.preset });
     if (period.preset === "custom") {
@@ -87,23 +98,23 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
 
   const monthlyChart = r.monthly.map((m) => ({ month: m.month, income: toChartNumber(m.income), expense: toChartNumber(m.expense), net: toChartNumber(m.net), saved: toChartNumber(m.saved) }));
   const donut = (rows: typeof r.expenseCategories) => {
-    const top = rows.slice(0, 6).map((c) => ({ name: c.name, value: toChartNumber(c.total), color: c.color ?? undefined }));
-    if (rows.length > 6) top.push({ name: "Other", value: rows.slice(6).reduce((s, c) => s + toChartNumber(c.total), 0), color: "#94a3b8" });
+    const top = rows.slice(0, 6).map((c) => ({ name: catLabel(c.name), value: toChartNumber(c.total), color: c.color ?? undefined }));
+    if (rows.length > 6) top.push({ name: t("common.other"), value: rows.slice(6).reduce((s, c) => s + toChartNumber(c.total), 0), color: "#94a3b8" });
     return top;
   };
 
   return (
     <>
       <PageHeader
-        title="Reports & analytics"
-        description={`${date(period.from)} – ${date(period.to)} · amounts in ${profile.currency}`}
+        title={t("nav.reports")}
+        description={t("reports.description", { from: date(period.from), to: date(period.to), currency: profile.currency })}
         actions={
           <>
             <a href={`/reports/export.csv?report=monthly&${query}`} className={buttonClass("outline")} download>
-              <Download /> Export CSV
+              <Download /> {t("transactions.exportCsv")}
             </a>
             <Button variant="outline" onClick={() => window.print()}>
-              <Printer /> Print
+              <Printer /> {t("reports.print")}
             </Button>
           </>
         }
@@ -113,22 +124,22 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Total income" value={money(r.summary.income)} />
-        <StatCard label="Total expenses" value={money(r.summary.expense)} footer={<span>Ø {money(r.summary.avgMonthlyExpense)} / month</span>} />
-        <StatCard label="Net cash flow" value={<span className={dec(r.summary.net).isNegative() ? "text-danger" : ""}>{money(r.summary.net)}</span>} />
-        <StatCard label="Savings rate" value={`${r.summary.savingsRate}%`} footer={<span>{money(r.summary.saved)} into goals</span>} />
+        <StatCard label={t("reports.totalIncome")} value={money(r.summary.income)} />
+        <StatCard label={t("reports.totalExpenses")} value={money(r.summary.expense)} footer={<span>{t("reports.avgPerMonth", { amount: money(r.summary.avgMonthlyExpense) })}</span>} />
+        <StatCard label={t("dashboard.netCashFlow")} value={<span className={dec(r.summary.net).isNegative() ? "text-danger" : ""}>{money(r.summary.net)}</span>} />
+        <StatCard label={t("reports.savingsRate")} value={`${r.summary.savingsRate}%`} footer={<span>{t("reports.intoGoals", { amount: money(r.summary.saved) })}</span>} />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         <Card>
-          <CardHeader title="Monthly income & expenses" action={<ExportLink report="monthly" query={query} />} />
+          <CardHeader title={t("reports.monthlyIncomeExpenses")} action={<ExportLink report="monthly" query={query} />} />
           <CardBody>
             <BarsChart
               data={monthlyChart}
               xKey="month"
               series={[
-                { key: "income", name: "Income", color: "var(--chart-2)" },
-                { key: "expense", name: "Expenses", color: "var(--chart-1)" },
+                { key: "income", name: t("txTypes.income"), color: "var(--chart-2)" },
+                { key: "expense", name: t("dashboard.expenses"), color: "var(--chart-1)" },
               ]}
               format={fmt}
               compactFormat={compact}
@@ -137,14 +148,14 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Cash flow analysis" description="Monthly net and cumulative result" />
+          <CardHeader title={t("reports.cashFlow")} description={t("reports.cashFlowText")} />
           <CardBody>
             <LinesChart
               data={r.monthly.map((m, i) => ({ month: m.month, net: toChartNumber(m.net), cumulative: toChartNumber(r.cumulative[i].cumulative) }))}
               xKey="month"
               series={[
-                { key: "net", name: "Monthly net" },
-                { key: "cumulative", name: "Cumulative" },
+                { key: "net", name: t("reports.monthlyNet") },
+                { key: "cumulative", name: t("reports.cumulative") },
               ]}
               format={fmt}
               compactFormat={compact}
@@ -155,22 +166,22 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
       </div>
 
       <Card className="mt-4">
-        <CardHeader title="Monthly report" description="Income, expenses, net result and savings contributions per month" action={<ExportLink report="monthly" query={query} />} />
+        <CardHeader title={t("reports.monthlyReport")} description={t("reports.monthlyReportText")} action={<ExportLink report="monthly" query={query} />} />
         <CardBody className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-[13px]">
             <thead className="text-left text-xs text-muted-foreground">
               <tr>
-                <th className="py-1.5 font-medium">Month</th>
-                <th className="py-1.5 text-right font-medium">Income</th>
-                <th className="py-1.5 text-right font-medium">Expenses</th>
-                <th className="py-1.5 text-right font-medium">Net</th>
-                <th className="py-1.5 text-right font-medium">Saved</th>
+                <th className="py-1.5 font-medium">{t("reports.month")}</th>
+                <th className="py-1.5 text-right font-medium">{t("txTypes.income")}</th>
+                <th className="py-1.5 text-right font-medium">{t("dashboard.expenses")}</th>
+                <th className="py-1.5 text-right font-medium">{t("reports.net")}</th>
+                <th className="py-1.5 text-right font-medium">{t("reports.saved")}</th>
               </tr>
             </thead>
             <tbody>
               {r.monthly.map((m) => (
                 <tr key={m.month} className="border-t border-border">
-                  <td className="py-2">{formatMonthLabel(m.month)}</td>
+                  <td className="py-2">{month(m.month)}</td>
                   <td className="tabular py-2 text-right text-success">{money(m.income)}</td>
                   <td className="tabular py-2 text-right">{money(m.expense)}</td>
                   <td className={cn("tabular py-2 text-right font-medium", dec(m.net).isNegative() && "text-danger")}>{money(m.net)}</td>
@@ -178,7 +189,7 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
                 </tr>
               ))}
               <tr className="border-t-2 border-border font-semibold">
-                <td className="py-2">Total</td>
+                <td className="py-2">{t("common.total")}</td>
                 <td className="tabular py-2 text-right">{money(r.summary.income)}</td>
                 <td className="tabular py-2 text-right">{money(r.summary.expense)}</td>
                 <td className="tabular py-2 text-right">{money(r.summary.net)}</td>
@@ -191,16 +202,16 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
 
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         <Card>
-          <CardHeader title="Spending by category" action={<ExportLink report="expense-categories" query={query} />} />
+          <CardHeader title={t("dashboard.widgets.spendingByCategory")} action={<ExportLink report="expense-categories" query={query} />} />
           <CardBody className="space-y-6">
-            {r.expenseCategories.length > 0 && <DonutChart data={donut(r.expenseCategories)} format={fmt} centerLabel="Expenses" centerValue={compact(toChartNumber(r.summary.expense))} />}
+            {r.expenseCategories.length > 0 && <DonutChart data={donut(r.expenseCategories)} format={fmt} centerLabel={t("dashboard.expenses")} centerValue={compact(toChartNumber(r.summary.expense))} />}
             <CategoryTable rows={r.expenseCategories} money={(v) => money(v)} />
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Income by category" action={<ExportLink report="income-categories" query={query} />} />
+          <CardHeader title={t("reports.incomeByCategory")} action={<ExportLink report="income-categories" query={query} />} />
           <CardBody className="space-y-6">
-            {r.incomeCategories.length > 0 && <DonutChart data={donut(r.incomeCategories)} format={fmt} centerLabel="Income" centerValue={compact(toChartNumber(r.summary.income))} />}
+            {r.incomeCategories.length > 0 && <DonutChart data={donut(r.incomeCategories)} format={fmt} centerLabel={t("txTypes.income")} centerValue={compact(toChartNumber(r.summary.income))} />}
             <CategoryTable rows={r.incomeCategories} money={(v) => money(v)} />
           </CardBody>
         </Card>
@@ -208,7 +219,7 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
 
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         <Card>
-          <CardHeader title="Account balance history" description="Month-end balance per account" />
+          <CardHeader title={t("reports.accountHistory")} description={t("reports.accountHistoryText")} />
           <CardBody>
             {r.balanceAccounts.length ? (
               <LinesChart
@@ -225,16 +236,16 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Savings performance" description="Contributions to savings goals per month" />
+          <CardHeader title={t("reports.savingsPerformance")} description={t("reports.savingsPerformanceText")} />
           <CardBody>
-            <BarsChart data={monthlyChart} xKey="month" series={[{ key: "saved", name: "Saved", color: "var(--chart-2)" }]} format={fmt} compactFormat={compact} labelFormat={label} />
+            <BarsChart data={monthlyChart} xKey="month" series={[{ key: "saved", name: t("reports.saved"), color: "var(--chart-2)" }]} format={fmt} compactFormat={compact} labelFormat={label} />
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Budget performance" description="Spending in each budget's current period" action={<ExportLink report="budgets" query={query} />} />
+          <CardHeader title={t("reports.budgetPerformance")} description={t("reports.budgetPerformanceText")} action={<ExportLink report="budgets" query={query} />} />
           <CardBody className="space-y-4">
             {r.budgets.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">No budgets defined.</p>
+              <p className="py-8 text-center text-sm text-muted-foreground">{t("reports.noBudgets")}</p>
             ) : (
               r.budgets.map((b) => {
                 const pct = percent(b.spent, b.amount);
@@ -246,7 +257,7 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
                         {money(b.spent)} / {money(b.amount)} · {Math.round(pct)}%
                       </span>
                     </div>
-                    <Progress value={pct} label={`${b.name} used`} />
+                    <Progress value={pct} label={t("budgets.usedLabel", { name: b.name })} />
                   </div>
                 );
               })
@@ -254,23 +265,23 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Net worth development" description="From snapshots in this period" action={<ExportLink report="net-worth" query={query} />} />
+          <CardHeader title={t("reports.netWorthDevelopment")} description={t("reports.netWorthText")} action={<ExportLink report="net-worth" query={query} />} />
           <CardBody>
             {r.netWorth.length ? (
               <LinesChart
                 data={r.netWorth.map((n) => ({ date: n.date, net: toChartNumber(n.net), assets: toChartNumber(n.assets), liabilities: toChartNumber(n.liabilities) }))}
                 xKey="date"
                 series={[
-                  { key: "net", name: "Net worth" },
-                  { key: "assets", name: "Assets", color: "var(--chart-2)" },
-                  { key: "liabilities", name: "Liabilities", color: "var(--chart-3)" },
+                  { key: "net", name: t("nav.netWorth") },
+                  { key: "assets", name: t("netWorth.assets"), color: "var(--chart-2)" },
+                  { key: "liabilities", name: t("netWorth.liabilities"), color: "var(--chart-3)" },
                 ]}
                 format={fmt}
                 compactFormat={compact}
                 labelFormat={(d) => date(d)}
               />
             ) : (
-              <p className="py-8 text-center text-sm text-muted-foreground">No net worth snapshots in this period.</p>
+              <p className="py-8 text-center text-sm text-muted-foreground">{t("reports.noSnapshots")}</p>
             )}
           </CardBody>
         </Card>

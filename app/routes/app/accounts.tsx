@@ -20,8 +20,10 @@ import { AccountDialog } from "~/components/forms/account-form";
 import { Segmented } from "~/components/ui/segmented";
 import { dec } from "~/lib/money";
 import { cn } from "~/components/ui/cn";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Accounts — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "nav.accounts");
 
 export async function loader({ context }: Route.LoaderArgs) {
   const accounts = await getAccountsWithBalances(getSupabase(context), { includeArchived: true });
@@ -40,22 +42,22 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (intent === "create") {
       const { error } = await supabase.from("accounts").insert({ ...parsed.data, user_id: user.id });
       if (error) return failDb(error, intent);
-      return ok("Account created", { intent });
+      return ok("accounts.msg.created", { intent });
     }
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid account");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.from("accounts").update(parsed.data).eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Account updated", { intent });
+    return ok("accounts.msg.updated", { intent });
   }
 
   const id = uuid.safeParse(form.get("id"));
-  if (!id.success) return fail("Invalid account");
+  if (!id.success) return fail("errors.notFound");
 
   if (intent === "archive" || intent === "restore") {
     const { error } = await supabase.from("accounts").update({ is_active: intent === "restore" }).eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok(intent === "archive" ? "Account archived" : "Account restored", { intent });
+    return ok(intent === "archive" ? "accounts.msg.archived" : "accounts.msg.restored", { intent });
   }
 
   if (intent === "delete") {
@@ -68,20 +70,21 @@ export async function action({ request, context }: Route.ActionArgs) {
       supabase.from("planned_transactions").select("id", { count: "exact", head: true }).eq("account_id", id.data),
     ]);
     if (refs.some((r) => (r.count ?? 0) > 0)) {
-      return fail("This account has transactions or linked records. Archive it instead to keep your history intact.", 409, intent);
+      return fail("accounts.msg.inUse", 409, intent);
     }
     const { error } = await supabase.from("accounts").delete().eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Account deleted", { intent });
+    return ok("accounts.msg.deleted", { intent });
   }
 
-  throw data("Unknown action", { status: 400 });
+  throw data("errors.unknownAction", { status: 400 });
 }
 
 function AccountCard({ account, onEdit }: { account: AccountRow & { balance: string }; onEdit: () => void }) {
   const { money } = useFormat();
   const fetcher = useFetcher();
   const [confirming, setConfirming] = useState(false);
+  const t = useT();
   useFetcherToast(fetcher);
   const meta = ACCOUNT_TYPE_META[account.account_type] ?? ACCOUNT_TYPE_META.other;
   const color = account.color ?? "var(--primary)";
@@ -99,14 +102,14 @@ function AccountCard({ account, onEdit }: { account: AccountRow & { balance: str
           </span>
           <span className="min-w-0">
             <span className="block truncate text-sm font-semibold text-foreground">{account.name}</span>
-            <span className="block truncate text-xs text-muted-foreground">{account.institution || meta.label}</span>
+            <span className="block truncate text-xs text-muted-foreground">{account.institution || t(`accountTypes.${account.account_type}`)}</span>
           </span>
         </Link>
         <div className="relative z-10">
           <Dropdown
-            label={`${account.name} actions`}
+            label={t("common.actionsFor", { name: account.name })}
             trigger={(p) => (
-              <Button variant="ghost" size="icon-sm" aria-label={`${account.name} actions`} {...p}>
+              <Button variant="ghost" size="icon-sm" aria-label={t("common.actionsFor", { name: account.name })} {...p}>
                 <MoreHorizontal />
               </Button>
             )}
@@ -114,7 +117,7 @@ function AccountCard({ account, onEdit }: { account: AccountRow & { balance: str
             {(close) => (
               <>
                 <DropdownItem icon={<Pencil />} onSelect={() => (close(), onEdit())}>
-                  Edit
+                  {t("common.edit")}
                 </DropdownItem>
                 <DropdownItem
                   icon={account.is_active ? <Archive /> : <ArchiveRestore />}
@@ -123,11 +126,11 @@ function AccountCard({ account, onEdit }: { account: AccountRow & { balance: str
                     fetcher.submit({ intent: account.is_active ? "archive" : "restore", id: account.id }, { method: "post", action: "/accounts" });
                   }}
                 >
-                  {account.is_active ? "Archive" : "Restore"}
+                  {account.is_active ? t("common.archive") : t("common.restore")}
                 </DropdownItem>
                 <DropdownSeparator />
                 <DropdownItem danger icon={<Trash2 />} onSelect={() => (close(), setConfirming(true))}>
-                  Delete
+                  {t("common.delete")}
                 </DropdownItem>
               </>
             )}
@@ -135,21 +138,21 @@ function AccountCard({ account, onEdit }: { account: AccountRow & { balance: str
           <ConfirmAction
             open={confirming}
             onOpenChange={setConfirming}
-            title="Delete account?"
-            description="Only accounts without transactions or linked records can be deleted. This cannot be undone."
+            title={t("accounts.deleteTitle")}
+            description={t("accounts.deleteText")}
             fields={{ intent: "delete", id: account.id }}
             action="/accounts"
           />
         </div>
       </div>
       <div>
-        <p className="text-xs text-muted-foreground">Current balance</p>
+        <p className="text-xs text-muted-foreground">{t("accounts.currentBalance")}</p>
         <p className={cn("tabular mt-0.5 text-2xl font-semibold tracking-tight", negative && "text-danger")}>{money(account.balance, account.currency)}</p>
       </div>
       <div className="flex items-center gap-2">
-        <Badge>{meta.label}</Badge>
+        <Badge>{t(`accountTypes.${account.account_type}`)}</Badge>
         <Badge>{account.currency}</Badge>
-        {!account.is_active && <Badge tone="warning">Archived</Badge>}
+        {!account.is_active && <Badge tone="warning">{t("statuses.archived")}</Badge>}
       </div>
     </div>
   );
@@ -158,6 +161,7 @@ function AccountCard({ account, onEdit }: { account: AccountRow & { balance: str
 export default function Accounts({ loaderData }: Route.ComponentProps) {
   const { profile } = useAppData();
   const { money } = useFormat();
+  const t = useT();
   const [view, setView] = useState<"active" | "archived">("active");
   const [editing, setEditing] = useState<AccountRow | null>(null);
   const [creating, setCreating] = useState(false);
@@ -169,10 +173,10 @@ export default function Accounts({ loaderData }: Route.ComponentProps) {
   return (
     <>
       <PageHeader
-        title="Accounts"
+        title={t("nav.accounts")}
         description={
           <>
-            Total in {profile.currency}: <span className="tabular font-medium text-foreground">{money(totals.total)}</span>
+            {t("accounts.totalIn", { currency: profile.currency })} <span className="tabular font-medium text-foreground">{money(totals.total)}</span>
             {totals.otherCurrencies.map((o) => (
               <span key={o.currency} className="tabular">
                 {" "}
@@ -183,20 +187,20 @@ export default function Accounts({ loaderData }: Route.ComponentProps) {
         }
         actions={
           <Button onClick={() => setCreating(true)}>
-            <Plus /> New account
+            <Plus /> {t("accounts.new")}
           </Button>
         }
       />
       {archived.length > 0 && (
         <div className="mb-4">
           <Segmented
-            label="Show accounts"
+            label={t("accounts.show")}
             value={view}
             onChange={setView}
             size="sm"
             options={[
-              { value: "active", label: `Active (${active.length})` },
-              { value: "archived", label: `Archived (${archived.length})` },
+              { value: "active", label: `${t("statuses.active")} (${active.length})` },
+              { value: "archived", label: `${t("statuses.archived")} (${archived.length})` },
             ]}
           />
         </div>
@@ -205,12 +209,12 @@ export default function Accounts({ loaderData }: Route.ComponentProps) {
         <div className="card-surface">
           <EmptyState
             icon={Wallet}
-            title={view === "active" ? "No accounts yet" : "No archived accounts"}
-            description="Add your bank accounts, cash, credit cards and investment accounts to start tracking balances."
+            title={view === "active" ? t("accounts.empty") : t("accounts.noArchived")}
+            description={t("accounts.emptyText")}
             action={
               view === "active" && (
                 <Button onClick={() => setCreating(true)}>
-                  <Plus /> New account
+                  <Plus /> {t("accounts.new")}
                 </Button>
               )
             }

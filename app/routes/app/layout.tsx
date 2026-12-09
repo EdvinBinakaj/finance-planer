@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate, useNavigation, useRouteLoaderData, useSearchParams } from "react-router";
 import type { Route } from "./+types/layout";
-import { getSupabase, getUser, requireUserMiddleware } from "~/lib/auth.server";
+import { getResponseHeaders, getSupabase, getUser, requireUserMiddleware } from "~/lib/auth.server";
+import { langCookie, normalizeLang, readLangCookie } from "~/lib/i18n";
+import { useMsg, useT } from "~/hooks/use-i18n";
 import { getAccountsWithBalances, getCategories, getProfile, loaderError } from "~/lib/finance.server";
 import { addDays, today, todayIn } from "~/lib/dates";
 import { dec, percent, toMoneyString } from "~/lib/money";
@@ -14,17 +16,20 @@ import type { PublicEnv } from "~/lib/public-env";
 
 export const middleware: Route.MiddlewareFunction[] = [requireUserMiddleware];
 
+/** title/detail are translation keys; `amount` is formatted as money in the browser. */
 export type AppNotification = {
   id: string;
   kind: "bill" | "budget" | "goal" | "debt";
   tone: "warning" | "danger" | "info";
   title: string;
-  detail: string;
+  detail?: string;
+  params: Record<string, string | number>;
+  amount?: string;
   href: string;
   date?: string;
 };
 
-export async function loader({ context }: Route.LoaderArgs) {
+export async function loader({ request, context }: Route.LoaderArgs) {
   const supabase = getSupabase(context);
   const user = getUser(context);
   const now = today();
@@ -57,8 +62,9 @@ export async function loader({ context }: Route.LoaderArgs) {
         id: `bill-${r.id}`,
         kind: "bill",
         tone: overdue ? "danger" : "warning",
-        title: `${r.name} ${r.type === "income" ? "expected" : "due"}`,
-        detail: toMoneyString(r.amount),
+        title: r.type === "income" ? "notifications.incomeExpected" : "notifications.billDue",
+        params: { name: r.name },
+        amount: toMoneyString(r.amount),
         href: "/recurring",
         date: r.next_due_date,
       });
@@ -72,8 +78,9 @@ export async function loader({ context }: Route.LoaderArgs) {
         id: `budget-${b.id}`,
         kind: "budget",
         tone: pct >= 100 ? "danger" : "warning",
-        title: pct >= 100 ? `${b.name} budget exceeded` : `${b.name} budget at ${Math.round(pct)}%`,
-        detail: `${Math.round(pct)}% used`,
+        title: pct >= 100 ? "notifications.budgetExceeded" : "notifications.budgetAt",
+        detail: "notifications.used",
+        params: { name: b.name, pct: Math.round(pct) },
         href: "/budgets",
       });
     }
@@ -84,8 +91,9 @@ export async function loader({ context }: Route.LoaderArgs) {
         id: `goal-${g.id}`,
         kind: "goal",
         tone: g.target_date < localToday ? "danger" : "info",
-        title: `${g.name} target date ${g.target_date < localToday ? "passed" : "approaching"}`,
-        detail: `${Math.round(percent(g.current_amount, g.target_amount))}% funded`,
+        title: g.target_date < localToday ? "notifications.goalPassed" : "notifications.goalApproaching",
+        detail: "notifications.funded",
+        params: { name: g.name, pct: Math.round(percent(g.current_amount, g.target_amount)) },
         href: "/savings",
         date: g.target_date,
       });
@@ -97,12 +105,20 @@ export async function loader({ context }: Route.LoaderArgs) {
         id: `debt-${d.id}`,
         kind: "debt",
         tone: d.due_date < localToday ? "danger" : "warning",
-        title: `${d.name} payment due`,
-        detail: `Minimum ${toMoneyString(d.minimum_payment)}`,
+        title: "notifications.debtDue",
+        detail: "notifications.minimum",
+        params: { name: d.name },
+        amount: toMoneyString(d.minimum_payment),
         href: "/debts",
         date: d.due_date,
       });
     }
+  }
+
+  // Keep the language cookie in step with the profile so pages before sign-in match.
+  const lang = normalizeLang(profile.locale);
+  if (readLangCookie(request.headers.get("Cookie")) !== lang) {
+    getResponseHeaders(context).append("Set-Cookie", langCookie(lang, process.env.NODE_ENV === "production"));
   }
 
   return {
@@ -133,20 +149,22 @@ function useAuthSync() {
 function useNoticeToast() {
   const [params, setParams] = useSearchParams();
   const toast = useToast();
+  const t = useT();
   const notice = params.get("notice");
   useEffect(() => {
     if (!notice) return;
-    if (notice === "password-updated") toast.success("Your password has been updated.");
+    if (notice === "password-updated") toast.success(t("auth.passwordUpdatedToast"));
     const next = new URLSearchParams(params);
     next.delete("notice");
     setParams(next, { replace: true, preventScrollReset: true });
-  }, [notice, params, setParams, toast]);
+  }, [notice, params, setParams, toast, t]);
 }
 
 export default function AppLayout({ loaderData }: Route.ComponentProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
   const navigation = useNavigation();
+  const t = useT();
   useAuthSync();
   useNoticeToast();
 
@@ -167,7 +185,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         </main>
       </div>
       {navigation.state !== "idle" && (
-        <div className="no-print fixed inset-x-0 top-0 z-[70] h-0.5 overflow-hidden" role="progressbar" aria-label="Loading">
+        <div className="no-print fixed inset-x-0 top-0 z-[70] h-0.5 overflow-hidden" role="progressbar" aria-label={t("common.loading")}>
           <div className="h-full w-1/3 animate-[shimmer_1s_linear_infinite] bg-primary" style={{ animationName: "fp-progress" }} />
         </div>
       )}
@@ -177,17 +195,19 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  const t = useT();
+  const msg = useMsg();
   const message =
     error && typeof error === "object" && "data" in error && typeof (error as { data: unknown }).data === "string"
-      ? (error as { data: string }).data
-      : "We couldn't load your workspace. Please refresh the page.";
+      ? msg((error as { data: string }).data)
+      : t("errors.workspace");
   return (
     <div className="flex min-h-dvh items-center justify-center p-6 text-center">
       <div>
-        <h1 className="text-lg font-semibold">Something went wrong</h1>
+        <h1 className="text-lg font-semibold">{t("errors.boundaryTitle")}</h1>
         <p className="mt-2 text-sm text-muted-foreground">{message}</p>
         <button type="button" className="mt-4 text-sm font-medium text-primary" onClick={() => window.location.reload()}>
-          Reload
+          {t("common.reload")}
         </button>
       </div>
     </div>

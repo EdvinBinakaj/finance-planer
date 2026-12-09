@@ -19,16 +19,18 @@ import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/input";
 import { Segmented } from "~/components/ui/segmented";
 import { cn } from "~/components/ui/cn";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Appearance — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "settings.tabs.appearance");
 
-const CUSTOM_FIELDS: { key: keyof CustomColors; label: string; varName: string }[] = [
-  { key: "primary", label: "Primary", varName: "--primary" },
-  { key: "accent", label: "Accent", varName: "--accent" },
-  { key: "background", label: "Background", varName: "--background" },
-  { key: "sidebar", label: "Sidebar", varName: "--sidebar" },
-  { key: "card", label: "Cards", varName: "--card" },
-  { key: "foreground", label: "Text", varName: "--foreground" },
+const CUSTOM_FIELDS: { key: keyof CustomColors; label: keyof CustomColors; varName: string }[] = [
+  { key: "primary", label: "primary", varName: "--primary" },
+  { key: "accent", label: "accent", varName: "--accent" },
+  { key: "background", label: "background", varName: "--background" },
+  { key: "sidebar", label: "sidebar", varName: "--sidebar" },
+  { key: "card", label: "card", varName: "--card" },
+  { key: "foreground", label: "foreground", varName: "--foreground" },
 ];
 
 /** Follows the OS color scheme after hydration (server and first client render agree on "light"). */
@@ -45,6 +47,7 @@ function useSystemDark() {
 }
 
 export default function AppearanceSettings() {
+  const t = useT();
   const { preferences } = useAppData();
   const saved = preferences.appearance;
   const [draft, setDraft] = useState<Appearance>(saved);
@@ -75,14 +78,14 @@ export default function AppearanceSettings() {
   return (
     <>
       <Card>
-        <CardHeader title="Theme" description="Choose light, dark, or follow your system setting." />
+        <CardHeader title={t("settings.appearance.theme")} description={t("settings.appearance.themeText")} />
         <CardBody>
-          <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Theme mode">
+          <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label={t("settings.appearance.themeMode")}>
             {(
               [
-                ["light", "Light", Sun],
-                ["dark", "Dark", Moon],
-                ["system", "System", Monitor],
+                ["light", t("themeModes.light"), Sun],
+                ["dark", t("themeModes.dark"), Moon],
+                ["system", t("themeModes.system"), Monitor],
               ] as const
             ).map(([value, label, Icon]) => (
               <button
@@ -107,9 +110,9 @@ export default function AppearanceSettings() {
       </Card>
 
       <Card>
-        <CardHeader title="Color" description="A preset color scheme, or your own colors." />
+        <CardHeader title={t("common.color")} description={t("settings.appearance.colorText")} />
         <CardBody className="space-y-5">
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Color preset">
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("settings.appearance.colorPreset")}>
             {(Object.keys(PRESET_META) as (keyof typeof PRESET_META)[]).map((p) => (
               <button
                 key={p}
@@ -125,7 +128,7 @@ export default function AppearanceSettings() {
                 <span className="flex size-5 items-center justify-center rounded-full text-white" style={{ background: PRESET_META[p][mode] }}>
                   {draft.preset === p && <Check className="size-3" />}
                 </span>
-                {PRESET_META[p].label}
+                {t(`settings.appearance.presets.${p}`)}
               </button>
             ))}
             <button
@@ -139,7 +142,7 @@ export default function AppearanceSettings() {
               )}
             >
               <span className="size-5 rounded-full bg-[conic-gradient(#ef4444,#f59e0b,#10b981,#06b6d4,#6366f1,#ec4899,#ef4444)]" />
-              Custom
+              {t("settings.appearance.custom")}
             </button>
           </div>
 
@@ -152,20 +155,20 @@ export default function AppearanceSettings() {
                   <div key={f.key} className="flex items-center gap-3 rounded-lg border border-border p-2.5">
                     <input
                       type="color"
-                      aria-label={`${f.label} color`}
+                      aria-label={t("settings.appearance.colorOf", { name: t(`settings.appearance.fields.${f.label}`) })}
                       value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#000000"}
                       onChange={(e) => update({ custom: { ...draft.custom, [f.key]: e.target.value } })}
                       className="size-8 cursor-pointer rounded-md border border-border bg-transparent p-0.5"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-medium">{f.label}</div>
-                      <div className="font-mono text-xs uppercase text-muted-foreground">{isSet ? value : `Automatic${value ? ` · ${value}` : ""}`}</div>
+                      <div className="text-[13px] font-medium">{t(`settings.appearance.fields.${f.label}`)}</div>
+                      <div className="font-mono text-xs uppercase text-muted-foreground">{isSet ? value : `${t("settings.appearance.automatic")}${value ? ` · ${value}` : ""}`}</div>
                     </div>
                     {isSet && (
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        aria-label={`Reset ${f.label} color`}
+                        aria-label={t("settings.appearance.resetColor", { name: t(`settings.appearance.fields.${f.label}`) })}
                         onClick={() => {
                           const next = { ...draft.custom };
                           delete next[f.key];
@@ -187,9 +190,9 @@ export default function AppearanceSettings() {
       </Card>
 
       <Card>
-        <CardHeader title="Charts" description="Color palette used for chart series." />
+        <CardHeader title={t("settings.appearance.charts")} description={t("settings.appearance.chartsText")} />
         <CardBody className="space-y-3">
-          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Chart palette">
+          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t("settings.appearance.chartPalette")}>
             {CHART_PALETTES.map((p) => {
               const preview = p === draft.chartPalette ? chartColors : CHART_PALETTE_COLORS[p]?.length ? CHART_PALETTE_COLORS[p]! : themeVarsPreview(draft, mode, p);
               return (
@@ -204,7 +207,7 @@ export default function AppearanceSettings() {
                     draft.chartPalette === p ? "border-primary bg-accent" : "border-border hover:bg-muted",
                   )}
                 >
-                  {p === "default" ? "Default (from theme)" : p}
+                  {t(`settings.appearance.palettes.${p}`)}
                   <span className="flex gap-1">
                     {preview.map((c, i) => (
                       <span key={i} className="h-4 w-2.5 rounded-sm" style={{ background: c }} />
@@ -218,38 +221,38 @@ export default function AppearanceSettings() {
       </Card>
 
       <Card>
-        <CardHeader title="Layout & accessibility" />
+        <CardHeader title={t("settings.appearance.layout")} />
         <CardBody className="divide-y divide-border">
-          <Row label="Density" hint="Compact shows more on screen.">
+          <Row label={t("settings.appearance.density")} hint={t("settings.appearance.densityHint")}>
             <Segmented
-              label="Density"
+              label={t("settings.appearance.density")}
               value={draft.density}
               onChange={(v) => update({ density: v })}
               options={[
-                { value: "comfortable", label: "Comfortable" },
-                { value: "compact", label: "Compact" },
+                { value: "comfortable", label: t("settings.appearance.comfortable") },
+                { value: "compact", label: t("settings.appearance.compact") },
               ]}
             />
           </Row>
-          <Row label="Collapsed sidebar" hint="Show only icons in the sidebar.">
-            <Switch label="Collapsed sidebar" checked={draft.sidebarCollapsed} onChange={(v) => update({ sidebarCollapsed: v })} />
+          <Row label={t("settings.appearance.collapsed")} hint={t("settings.appearance.collapsedHint")}>
+            <Switch label={t("settings.appearance.collapsed")} checked={draft.sidebarCollapsed} onChange={(v) => update({ sidebarCollapsed: v })} />
           </Row>
-          <Row label="Reduce motion" hint="Minimise animations and transitions.">
-            <Switch label="Reduce motion" checked={draft.reducedMotion} onChange={(v) => update({ reducedMotion: v })} />
+          <Row label={t("settings.appearance.reduceMotion")} hint={t("settings.appearance.reduceMotionHint")}>
+            <Switch label={t("settings.appearance.reduceMotion")} checked={draft.reducedMotion} onChange={(v) => update({ reducedMotion: v })} />
           </Row>
         </CardBody>
       </Card>
 
       <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-border bg-card/95 p-3 shadow-lg backdrop-blur">
-        <span className="mr-auto text-[13px] text-muted-foreground">{dirty ? "You have unsaved changes — this is a live preview." : "All changes saved."}</span>
+        <span className="mr-auto text-[13px] text-muted-foreground">{dirty ? t("settings.appearance.unsaved") : t("settings.appearance.saved")}</span>
         <Button variant="ghost" onClick={() => setDraft(DEFAULT_APPEARANCE)}>
-          Reset to defaults
+          {t("settings.appearance.reset")}
         </Button>
         <Button variant="outline" disabled={!dirty} onClick={() => setDraft(saved)}>
-          Discard
+          {t("settings.appearance.discard")}
         </Button>
         <Button disabled={!dirty} loading={fetcher.state !== "idle"} onClick={save}>
-          Save appearance
+          {t("settings.appearance.save")}
         </Button>
       </div>
     </>

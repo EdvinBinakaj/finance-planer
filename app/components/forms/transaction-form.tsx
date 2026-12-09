@@ -9,15 +9,10 @@ import { Field, Input, Select, Textarea } from "../ui/input";
 import { Segmented } from "../ui/segmented";
 import { today } from "~/lib/dates";
 import { toMoneyString } from "~/lib/money";
+import { useT } from "~/hooks/use-i18n";
 
-export const PAYMENT_METHODS = [
-  { value: "card", label: "Card" },
-  { value: "bank_transfer", label: "Bank transfer" },
-  { value: "cash", label: "Cash" },
-  { value: "direct_debit", label: "Direct debit" },
-  { value: "mobile", label: "Mobile payment" },
-  { value: "other", label: "Other" },
-];
+/** Labels: translation keys `paymentMethods.<value>`. */
+export const PAYMENT_METHODS = ["card", "bank_transfer", "cash", "direct_debit", "mobile", "other"] as const;
 
 type TxType = "income" | "expense" | "transfer";
 
@@ -35,6 +30,7 @@ export function TransactionDialog({
 }) {
   const { accounts, categories } = useAppData();
   const fetcher = useFetcher();
+  const t = useT();
   const editing = !!transaction;
   const [type, setType] = useState<TxType>(transaction?.type ?? "expense");
   const [accountId, setAccountId] = useState(transaction?.account_id ?? defaultAccountId ?? accounts[0]?.id ?? "");
@@ -58,21 +54,21 @@ export function TransactionDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title={editing ? "Edit transaction" : "New transaction"}
-      description={type === "transfer" ? "Transfers move money between your accounts and are not counted as income or expenses." : undefined}
+      title={editing ? t("transactions.form.editTitle") : t("transactions.form.newTitle")}
+      description={type === "transfer" ? t("transactions.form.transferHint") : undefined}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="transaction-form" loading={fetcher.state !== "idle"} disabled={!accounts.length}>
-            {editing ? "Save changes" : "Add transaction"}
+            {editing ? t("common.saveChanges") : t("transactions.form.add")}
           </Button>
         </>
       }
     >
       {!accounts.length ? (
-        <p className="text-sm text-muted-foreground">Create an account first — every transaction belongs to an account.</p>
+        <p className="text-sm text-muted-foreground">{t("transactions.form.noAccounts")}</p>
       ) : (
         <fetcher.Form id="transaction-form" method="post" action="/transactions" className="grid gap-4 sm:grid-cols-2" noValidate>
           <input type="hidden" name="intent" value={editing ? "update" : "create"} />
@@ -80,28 +76,28 @@ export function TransactionDialog({
           <input type="hidden" name="type" value={type} />
           <div className="sm:col-span-2">
             <Segmented<TxType>
-              label="Transaction type"
+              label={t("transactions.form.type")}
               value={type}
               onChange={setType}
               options={[
-                { value: "expense", label: "Expense" },
-                { value: "income", label: "Income" },
-                { value: "transfer", label: "Transfer" },
+                { value: "expense", label: t("txTypes.expense") },
+                { value: "income", label: t("txTypes.income") },
+                { value: "transfer", label: t("txTypes.transfer") },
               ]}
             />
           </div>
-          <Field label="Description" error={errors.description} className="sm:col-span-2">
-            {(p) => <Input {...p} name="description" defaultValue={transaction?.description} placeholder="e.g. Weekly groceries" autoFocus />}
+          <Field label={t("common.description")} error={errors.description} className="sm:col-span-2">
+            {(p) => <Input {...p} name="description" defaultValue={transaction?.description} placeholder={t("transactions.form.descriptionPlaceholder")} autoFocus />}
           </Field>
-          <Field label={crossCurrency ? `Amount (${from?.currency})` : "Amount"} error={errors.amount}>
+          <Field label={crossCurrency ? t("transactions.form.amountIn", { currency: from?.currency }) : t("common.amount")} error={errors.amount}>
             {(p) => (
               <Input {...p} name="amount" inputMode="decimal" defaultValue={transaction ? toMoneyString(transaction.amount) : ""} placeholder="0.00" className="tabular" />
             )}
           </Field>
-          <Field label="Date" error={errors.transaction_date}>
+          <Field label={t("common.date")} error={errors.transaction_date}>
             {(p) => <Input {...p} type="date" name="transaction_date" defaultValue={transaction?.transaction_date ?? today()} />}
           </Field>
-          <Field label={type === "transfer" ? "From account" : "Account"} error={errors.account_id}>
+          <Field label={type === "transfer" ? t("transactions.form.fromAccount") : t("common.account")} error={errors.account_id}>
             {(p) => (
               <Select {...p} name="account_id" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                 {accounts.map((a) => (
@@ -113,10 +109,10 @@ export function TransactionDialog({
             )}
           </Field>
           {type === "transfer" ? (
-            <Field label="To account" error={errors.transfer_account_id}>
+            <Field label={t("transactions.form.toAccount")} error={errors.transfer_account_id}>
               {(p) => (
                 <Select {...p} name="transfer_account_id" value={toAccountId} onChange={(e) => setToAccountId(e.target.value)}>
-                  <option value="">Select account…</option>
+                  <option value="">{t("transactions.form.selectAccount")}</option>
                   {accounts
                     .filter((a) => a.id !== accountId)
                     .map((a) => (
@@ -128,10 +124,10 @@ export function TransactionDialog({
               )}
             </Field>
           ) : (
-            <Field label="Category" error={errors.category_id}>
+            <Field label={t("common.category")} error={errors.category_id}>
               {(p) => (
                 <Select {...p} name="category_id" defaultValue={transaction?.category_id ?? ""} key={type}>
-                  <option value="">Uncategorized</option>
+                  <option value="">{t("common.uncategorized")}</option>
                   {cats.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -143,9 +139,9 @@ export function TransactionDialog({
           )}
           {crossCurrency && (
             <Field
-              label={`Amount received (${to?.currency})`}
+              label={t("transactions.form.amountReceived", { currency: to?.currency })}
               error={errors.transfer_amount}
-              hint="Accounts use different currencies — enter the converted amount."
+              hint={t("transactions.form.crossCurrencyHint")}
               className="sm:col-span-2"
             >
               {(p) => (
@@ -159,23 +155,23 @@ export function TransactionDialog({
               )}
             </Field>
           )}
-          <Field label="Merchant" error={errors.merchant}>
-            {(p) => <Input {...p} name="merchant" defaultValue={transaction?.merchant ?? ""} placeholder="Optional" />}
+          <Field label={t("transactions.merchant")} error={errors.merchant}>
+            {(p) => <Input {...p} name="merchant" defaultValue={transaction?.merchant ?? ""} placeholder={t("common.optional")} />}
           </Field>
-          <Field label="Payment method" error={errors.payment_method}>
+          <Field label={t("transactions.paymentMethod")} error={errors.payment_method}>
             {(p) => (
               <Select {...p} name="payment_method" defaultValue={transaction?.payment_method ?? ""}>
                 <option value="">—</option>
                 {PAYMENT_METHODS.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
+                  <option key={m} value={m}>
+                    {t(`paymentMethods.${m}`)}
                   </option>
                 ))}
               </Select>
             )}
           </Field>
-          <Field label="Notes" error={errors.notes} className="sm:col-span-2">
-            {(p) => <Textarea {...p} name="notes" defaultValue={transaction?.notes ?? ""} rows={2} placeholder="Optional" />}
+          <Field label={t("common.notes")} error={errors.notes} className="sm:col-span-2">
+            {(p) => <Textarea {...p} name="notes" defaultValue={transaction?.notes ?? ""} rows={2} placeholder={t("common.optional")} />}
           </Field>
         </fetcher.Form>
       )}

@@ -3,6 +3,8 @@ import { Form, Link, useFetcher, useNavigation, useSubmit, data } from "react-ro
 import { ArrowLeftRight, Download, FileUp, Filter, Pencil, Plus, Receipt, Trash2, X } from "lucide-react";
 import type { Route } from "./+types/transactions";
 import { getSupabase, getUser } from "~/lib/auth.server";
+import { pageTitle } from "~/lib/meta";
+import { useT } from "~/hooks/use-i18n";
 import { dbMessage, fail, failDb, invalid, loaderError, ok, str } from "~/lib/finance.server";
 import { TX_PAGE_SIZE } from "~/lib/transactions";
 import { parseTxFilters, txQuery } from "~/lib/transactions.server";
@@ -24,7 +26,7 @@ import { PAYMENT_METHODS, TransactionDialog } from "~/components/forms/transacti
 import { cn } from "~/components/ui/cn";
 import { normaliseDate, parseCsv } from "~/lib/csv";
 
-export const meta: Route.MetaFunction = () => [{ title: "Transactions — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "nav.transactions");
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const supabase = getSupabase(context);
@@ -70,47 +72,47 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (intent === "create") {
       const { error } = await supabase.from("transactions").insert(values);
       if (error) return failDb(error, intent);
-      return ok("Transaction added", { intent });
+      return ok("transactions.msg.added", { intent });
     }
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid transaction", 400, intent);
-    if ((await linkedIds(supabase, [id.data])).size) return fail("This transaction belongs to a debt payment or savings contribution. Edit it there.", 409, intent);
+    if (!id.success) return fail("errors.notFound", 400, intent);
+    if ((await linkedIds(supabase, [id.data])).size) return fail("transactions.msg.linkedEdit", 409, intent);
     const { error } = await supabase.from("transactions").update(values).eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Transaction updated", { intent });
+    return ok("transactions.msg.updated", { intent });
   }
 
   if (intent === "delete" || intent === "bulk-delete") {
     const raw = intent === "delete" ? [str(form.get("id"))] : str(form.get("ids")).split(",");
     const ids = raw.filter((v) => uuid.safeParse(v).success).slice(0, 500);
-    if (!ids.length) return fail("Nothing selected", 400, intent);
+    if (!ids.length) return fail("transactions.msg.nothingSelected", 400, intent);
     const linked = await linkedIds(supabase, ids);
     const deletable = ids.filter((i) => !linked.has(i));
-    if (!deletable.length) return fail("Linked transactions must be removed from Debts or Savings.", 409, intent);
+    if (!deletable.length) return fail("transactions.msg.linkedDelete", 409, intent);
     const { error, count } = await supabase.from("transactions").delete({ count: "exact" }).in("id", deletable);
     if (error) return failDb(error, intent);
     const skipped = ids.length - deletable.length;
-    return ok(`${count ?? deletable.length} transaction${(count ?? deletable.length) === 1 ? "" : "s"} deleted${skipped ? ` (${skipped} linked skipped)` : ""}`, { intent });
+    return ok(skipped ? "transactions.msg.deletedSkipped" : "transactions.msg.deleted", { intent, params: { count: count ?? deletable.length, skipped } });
   }
 
   if (intent === "import") {
     const accountId = uuid.safeParse(form.get("account_id"));
-    if (!accountId.success) return fail("Choose an account to import into", 400, intent);
+    if (!accountId.success) return fail("transactions.msg.chooseAccount", 400, intent);
     let raw: unknown;
     try {
       raw = JSON.parse(str(form.get("rows")));
     } catch {
-      return fail("Could not read the import data", 400, intent);
+      return fail("transactions.msg.unreadable", 400, intent);
     }
-    if (!Array.isArray(raw) || !raw.length) return fail("The file contains no rows", 400, intent);
-    if (raw.length > CSV_IMPORT_LIMIT) return fail(`Import at most ${CSV_IMPORT_LIMIT} rows at a time`, 400, intent);
+    if (!Array.isArray(raw) || !raw.length) return fail("errors.importEmpty", 400, intent);
+    if (raw.length > CSV_IMPORT_LIMIT) return fail("transactions.msg.tooMany", 400, intent, { max: CSV_IMPORT_LIMIT });
 
     const { data: cats } = await supabase.from("categories").select("id,name,type");
     const catKey = new Map((cats ?? []).map((c) => [`${c.type}:${c.name.toLowerCase()}`, c.id]));
     const rows = [];
     for (let i = 0; i < raw.length; i++) {
       const r = ImportRowSchema.safeParse(raw[i]);
-      if (!r.success) return fail(`Row ${i + 1}: ${r.error.issues[0]?.message ?? "invalid"}`, 422, intent);
+      if (!r.success) return fail("transactions.msg.badRow", 422, intent, { row: i + 1 });
       const d = r.data;
       rows.push({
         account_id: accountId.data,
@@ -125,11 +127,11 @@ export async function action({ request, context }: Route.ActionArgs) {
       });
     }
     const { data: n, error } = await supabase.rpc("import_transactions", { p_rows: rows });
-    if (error) return fail(dbMessage(error, "Import failed. No transactions were imported."), 400, intent);
-    return ok(`Imported ${n} transaction${n === 1 ? "" : "s"}`, { intent });
+    if (error) return fail(dbMessage(error, "transactions.msg.importFailed"), 400, intent);
+    return ok("transactions.msg.imported", { intent, params: { count: n } });
   }
 
-  throw data("Unknown action", { status: 400 });
+  throw data("errors.unknownAction", { status: 400 });
 }
 
 /* ------------------------------------------------------------------ */
@@ -143,6 +145,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const [issues, setIssues] = useState<string[]>([]);
   const [fileName, setFileName] = useState("");
   const [dayFirst, setDayFirst] = useState(true);
+  const t = useT();
   const fileText = useRef("");
   useFetcherToast(fetcher, () => {
     setRows([]);
@@ -154,7 +157,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
     const grid = parseCsv(text);
     if (grid.length < 2) {
       setRows([]);
-      setIssues(["The file needs a header row and at least one data row."]);
+      setIssues([t("transactions.import.needRows")]);
       return;
     }
     const header = grid[0].map((h) => h.trim().toLowerCase());
@@ -172,7 +175,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
     const problems: string[] = [];
     if (ci.date < 0 || ci.description < 0 || ci.amount < 0) {
       setRows([]);
-      setIssues(["Required columns: date, description, amount. Optional: type, category, merchant, payment_method, notes."]);
+      setIssues([t("transactions.import.requiredColumns")]);
       return;
     }
     const out: ParsedImportRow[] = [];
@@ -187,11 +190,11 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
       amount = amount.replace(/^[-+]/, "");
       const explicit = ci.type >= 0 ? (r[ci.type] ?? "").trim().toLowerCase() : "";
       const type = explicit === "income" || explicit === "expense" ? explicit : negative ? "expense" : "income";
-      if (!date) return problems.push(`Line ${line}: invalid date "${r[ci.date] ?? ""}"`);
-      if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) === 0) return problems.push(`Line ${line}: invalid amount "${r[ci.amount] ?? ""}"`);
+      if (!date) return problems.push(t("transactions.import.badDate", { line, value: r[ci.date] ?? "" }));
+      if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) === 0) return problems.push(t("transactions.import.badAmount", { line, value: r[ci.amount] ?? "" }));
       const description = (r[ci.description] ?? "").trim();
-      if (!description) return problems.push(`Line ${line}: missing description`);
-      if (explicit === "transfer") return problems.push(`Line ${line}: transfers can't be imported — add them manually`);
+      if (!description) return problems.push(t("transactions.import.noDescription", { line }));
+      if (explicit === "transfer") return problems.push(t("transactions.import.noTransfers", { line }));
       out.push({
         date,
         description: description.slice(0, 200),
@@ -203,7 +206,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         payment_method: ci.payment >= 0 ? r[ci.payment]?.trim() || undefined : undefined,
       });
     });
-    if (out.length > CSV_IMPORT_LIMIT) problems.unshift(`Only ${CSV_IMPORT_LIMIT} rows can be imported at once.`);
+    if (out.length > CSV_IMPORT_LIMIT) problems.unshift(t("transactions.import.limit", { max: CSV_IMPORT_LIMIT }));
     setRows(out.slice(0, CSV_IMPORT_LIMIT));
     setIssues(problems);
   }
@@ -213,15 +216,15 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
       open={open}
       onClose={onClose}
       size="lg"
-      title="Import transactions from CSV"
-      description="Columns: date, description, amount (negative = expense), optional type, category, merchant, payment_method, notes."
+      title={t("transactions.import.title")}
+      description={t("transactions.import.description")}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="import-form" disabled={!rows.length || issues.length > 0} loading={fetcher.state !== "idle"}>
-            Import {rows.length ? `${rows.length} rows` : ""}
+            {rows.length ? t("transactions.import.submitCount", { count: rows.length }) : t("transactions.import.submit")}
           </Button>
         </>
       }
@@ -230,7 +233,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         <input type="hidden" name="intent" value="import" />
         <input type="hidden" name="rows" value={JSON.stringify(rows)} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Import into account">
+          <Field label={t("transactions.import.account")}>
             {(p) => (
               <Select {...p} name="account_id">
                 {accounts.map((a) => (
@@ -241,7 +244,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
               </Select>
             )}
           </Field>
-          <Field label="Date order for 01/02/2026 style dates">
+          <Field label={t("transactions.import.dateOrder")}>
             {(p) => (
               <Select
                 {...p}
@@ -252,16 +255,16 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
                   if (fileText.current) parse(fileText.current, df);
                 }}
               >
-                <option value="dmy">Day first (DD/MM/YYYY)</option>
-                <option value="mdy">Month first (MM/DD/YYYY)</option>
+                <option value="dmy">{t("transactions.import.dayFirst")}</option>
+                <option value="mdy">{t("transactions.import.monthFirst")}</option>
               </Select>
             )}
           </Field>
         </div>
         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/40 px-4 py-8 text-center text-sm hover:bg-muted">
           <FileUp className="size-5 text-muted-foreground" aria-hidden />
-          <span className="font-medium">{fileName || "Choose a CSV file"}</span>
-          <span className="text-xs text-muted-foreground">Comma or semicolon separated, UTF-8</span>
+          <span className="font-medium">{fileName || t("transactions.import.chooseFile")}</span>
+          <span className="text-xs text-muted-foreground">{t("transactions.import.fileHint")}</span>
           <input
             type="file"
             accept=".csv,text/csv"
@@ -270,7 +273,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
               const file = e.target.files?.[0];
               if (!file) return;
               if (file.size > 5_000_000) {
-                setIssues(["File is larger than 5 MB."]);
+                setIssues([t("transactions.import.tooLarge")]);
                 return;
               }
               setFileName(file.name);
@@ -281,7 +284,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
         </label>
         {issues.length > 0 && (
           <div className="max-h-32 overflow-y-auto rounded-lg border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] bg-[color-mix(in_srgb,var(--danger)_6%,transparent)] p-3 text-xs text-danger" role="alert">
-            <p className="mb-1 font-medium">Fix these problems and choose the file again:</p>
+            <p className="mb-1 font-medium">{t("transactions.import.fixProblems")}</p>
             <ul className="list-disc pl-4">
               {issues.slice(0, 20).map((m) => (
                 <li key={m}>{m}</li>
@@ -294,10 +297,10 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
             <table className="w-full text-xs">
               <thead className="bg-muted/60 text-left text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2 font-medium">Date</th>
-                  <th className="px-3 py-2 font-medium">Description</th>
-                  <th className="px-3 py-2 font-medium">Category</th>
-                  <th className="px-3 py-2 text-right font-medium">Amount</th>
+                  <th className="px-3 py-2 font-medium">{t("common.date")}</th>
+                  <th className="px-3 py-2 font-medium">{t("common.description")}</th>
+                  <th className="px-3 py-2 font-medium">{t("common.category")}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t("common.amount")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -314,7 +317,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
                 ))}
               </tbody>
             </table>
-            {rows.length > 6 && <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">+ {rows.length - 6} more rows</p>}
+            {rows.length > 6 && <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t("transactions.import.moreRows", { count: rows.length - 6 })}</p>}
           </div>
         )}
       </fetcher.Form>
@@ -339,40 +342,43 @@ function DetailDialog({
 }) {
   const { categories } = useAppData();
   const { money, date } = useFormat();
+  const t = useT();
   if (!tx) return null;
   const category = categories.find((c) => c.id === tx.category_id);
-  const pm = PAYMENT_METHODS.find((m) => m.value === tx.payment_method)?.label ?? tx.payment_method;
+  const pm = (PAYMENT_METHODS as readonly string[]).includes(tx.payment_method ?? "")
+    ? t(`paymentMethods.${tx.payment_method as (typeof PAYMENT_METHODS)[number]}`)
+    : tx.payment_method;
   const rows: [string, React.ReactNode][] = [
-    ["Type", <span className="capitalize">{tx.type}</span>],
-    ["Date", date(tx.transaction_date)],
-    [tx.type === "transfer" ? "From" : "Account", accountName(tx.account_id)],
-    ...(tx.type === "transfer" ? ([["To", accountName(tx.transfer_account_id)]] as [string, React.ReactNode][]) : []),
-    ...(tx.type !== "transfer" ? ([["Category", <CategoryBadge category={category} />]] as [string, React.ReactNode][]) : []),
-    ["Merchant", tx.merchant || "—"],
-    ["Payment method", pm || "—"],
-    ["Notes", tx.notes || "—"],
+    [t("common.type"), t(`txTypes.${tx.type}`)],
+    [t("common.date"), date(tx.transaction_date)],
+    [tx.type === "transfer" ? t("common.from") : t("common.account"), accountName(tx.account_id)],
+    ...(tx.type === "transfer" ? ([[t("common.to"), accountName(tx.transfer_account_id)]] as [string, React.ReactNode][]) : []),
+    ...(tx.type !== "transfer" ? ([[t("common.category"), <CategoryBadge category={category} />]] as [string, React.ReactNode][]) : []),
+    [t("transactions.merchant"), tx.merchant || "—"],
+    [t("transactions.paymentMethod"), pm || "—"],
+    [t("common.notes"), tx.notes || "—"],
   ];
   return (
     <Dialog
       open
       onClose={onClose}
       title={tx.description}
-      description={tx.is_recurring ? "Generated from a recurring payment" : linked ? "Linked to a debt payment or savings contribution" : undefined}
+      description={tx.is_recurring ? t("transactions.fromRecurring") : linked ? t("transactions.linkedHint") : undefined}
       footer={
         <>
           <ConfirmAction
-            title="Delete transaction?"
-            description="This permanently removes the transaction and updates your balances."
+            title={t("transactions.deleteTitle")}
+            description={t("transactions.deleteText")}
             fields={{ intent: "delete", id: tx.id }}
             onDone={onClose}
             trigger={(open) => (
               <Button variant="ghost" className="mr-auto text-danger" onClick={open} disabled={linked}>
-                <Trash2 /> Delete
+                <Trash2 /> {t("common.delete")}
               </Button>
             )}
           />
           <Button variant="outline" onClick={onEdit} disabled={linked}>
-            <Pencil /> Edit
+            <Pencil /> {t("common.edit")}
           </Button>
         </>
       }
@@ -399,6 +405,7 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
   const { money, date } = useFormat();
   const submit = useSubmit();
   const navigation = useNavigation();
+  const t = useT();
   const [editing, setEditing] = useState<TransactionRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -408,7 +415,7 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
   const searchTimer = useRef<number | undefined>(undefined);
   const linkedSet = useMemo(() => new Set(linked), [linked]);
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
-  const accountName = (id: string | null) => (id ? (accountsById[id]?.name ?? "Unknown account") : "—");
+  const accountName = (id: string | null) => (id ? (accountsById[id]?.name ?? t("common.unknownAccount")) : "—");
   const currencyOf = (id: string) => accountsById[id]?.currency;
   const hasFilters = !!(filters.q || filters.type || filters.account || filters.category || filters.from || filters.to);
   const searching = navigation.state === "loading" && navigation.location?.pathname === "/transactions";
@@ -419,8 +426,8 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
     return `/transactions/export.csv?${p}`;
   }, [filters]);
 
-  const allOnPage = transactions.length > 0 && transactions.every((t) => selected.has(t.id));
-  const toggleAll = () => setSelected(allOnPage ? new Set() : new Set(transactions.map((t) => t.id)));
+  const allOnPage = transactions.length > 0 && transactions.every((tx) => selected.has(tx.id));
+  const toggleAll = () => setSelected(allOnPage ? new Set() : new Set(transactions.map((tx) => tx.id)));
   const toggle = (id: string) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -432,18 +439,18 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
   return (
     <>
       <PageHeader
-        title="Transactions"
-        description="Every income, expense and transfer across your accounts."
+        title={t("nav.transactions")}
+        description={t("transactions.description")}
         actions={
           <>
             <Button variant="outline" onClick={() => setImporting(true)} disabled={!accounts.length}>
-              <FileUp /> Import
+              <FileUp /> {t("transactions.import.button")}
             </Button>
             <a href={exportHref} className={buttonClass("outline")} download>
-              <Download /> Export CSV
+              <Download /> {t("transactions.exportCsv")}
             </a>
             <Button onClick={() => setCreating(true)}>
-              <Plus /> New transaction
+              <Plus /> {t("transactions.new")}
             </Button>
           </>
         }
@@ -463,23 +470,23 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
           <Input
             name="q"
             type="search"
-            placeholder="Search description, merchant…"
+            placeholder={t("transactions.searchPlaceholder")}
             defaultValue={filters.q}
-            aria-label="Search transactions"
+            aria-label={t("transactions.search")}
             onChange={(e) => {
               const form = e.currentTarget.form;
               window.clearTimeout(searchTimer.current);
               searchTimer.current = window.setTimeout(() => form && submit(form, { replace: true, preventScrollReset: true }), 300);
             }}
           />
-          <Select name="type" defaultValue={filters.type} aria-label="Filter by type">
-            <option value="">All types</option>
-            <option value="income">Income</option>
-            <option value="expense">Expense</option>
-            <option value="transfer">Transfer</option>
+          <Select name="type" defaultValue={filters.type} aria-label={t("transactions.filterType")}>
+            <option value="">{t("transactions.allTypes")}</option>
+            <option value="income">{t("txTypes.income")}</option>
+            <option value="expense">{t("txTypes.expense")}</option>
+            <option value="transfer">{t("txTypes.transfer")}</option>
           </Select>
-          <Select name="account" defaultValue={filters.account} aria-label="Filter by account">
-            <option value="">All accounts</option>
+          <Select name="account" defaultValue={filters.account} aria-label={t("transactions.filterAccount")}>
+            <option value="">{t("common.allAccounts")}</option>
             {Object.values(accountsById).map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
@@ -487,40 +494,40 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
               </option>
             ))}
           </Select>
-          <Select name="category" defaultValue={filters.category} aria-label="Filter by category">
-            <option value="">All categories</option>
-            <option value="none">Uncategorized</option>
+          <Select name="category" defaultValue={filters.category} aria-label={t("transactions.filterCategory")}>
+            <option value="">{t("transactions.allCategories")}</option>
+            <option value="none">{t("common.uncategorized")}</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
           </Select>
-          <Input type="date" name="from" defaultValue={filters.from} aria-label="From date" />
-          <Input type="date" name="to" defaultValue={filters.to} aria-label="To date" />
-          <Select name="sort" defaultValue={filters.sort} aria-label="Sort">
-            <option value="date_desc">Newest first</option>
-            <option value="date_asc">Oldest first</option>
-            <option value="amount_desc">Amount: high → low</option>
-            <option value="amount_asc">Amount: low → high</option>
+          <Input type="date" name="from" defaultValue={filters.from} aria-label={t("common.from")} />
+          <Input type="date" name="to" defaultValue={filters.to} aria-label={t("common.to")} />
+          <Select name="sort" defaultValue={filters.sort} aria-label={t("transactions.sort")}>
+            <option value="date_desc">{t("transactions.sortNewest")}</option>
+            <option value="date_asc">{t("transactions.sortOldest")}</option>
+            <option value="amount_desc">{t("transactions.sortHigh")}</option>
+            <option value="amount_asc">{t("transactions.sortLow")}</option>
           </Select>
         </Form>
 
         {selected.size > 0 && (
           <div className="flex items-center justify-between gap-3 border-b border-border bg-accent/50 px-4 py-2 text-[13px]">
-            <span className="font-medium">{selected.size} selected</span>
+            <span className="font-medium">{t("common.selected", { count: selected.size })}</span>
             <div className="flex items-center gap-2">
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
-                <X /> Clear
+                <X /> {t("common.clear")}
               </Button>
               <ConfirmAction
-                title={`Delete ${selected.size} transaction${selected.size === 1 ? "" : "s"}?`}
-                description="This permanently removes the selected transactions and updates balances. Transactions linked to debts or savings are skipped."
+                title={t("transactions.bulkDeleteTitle", { count: selected.size })}
+                description={t("transactions.bulkDeleteText")}
                 fields={{ intent: "bulk-delete", ids: [...selected].join(",") }}
                 onDone={() => setSelected(new Set())}
                 trigger={(open) => (
                   <Button size="sm" variant="danger" onClick={open}>
-                    <Trash2 /> Delete selected
+                    <Trash2 /> {t("transactions.deleteSelected")}
                   </Button>
                 )}
               />
@@ -531,26 +538,26 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
         {transactions.length === 0 ? (
           <EmptyState
             icon={hasFilters ? Filter : Receipt}
-            title={hasFilters ? "No matching transactions" : "No transactions yet"}
+            title={hasFilters ? t("transactions.noMatches") : t("transactions.empty")}
             description={
               hasFilters
-                ? "Try changing or clearing your filters."
+                ? t("common.tryClearingFilters")
                 : accounts.length
-                  ? "Add your first transaction or import a CSV from your bank."
-                  : "Create an account first, then add transactions."
+                  ? t("transactions.emptyText")
+                  : t("transactions.noAccountsText")
             }
             action={
               hasFilters ? (
                 <Link to="/transactions" className={buttonClass("outline")}>
-                  Clear filters
+                  {t("common.clearFilters")}
                 </Link>
               ) : accounts.length ? (
                 <Button onClick={() => setCreating(true)}>
-                  <Plus /> New transaction
+                  <Plus /> {t("transactions.new")}
                 </Button>
               ) : (
                 <Link to="/accounts" className={buttonClass("primary")}>
-                  Create account
+                  {t("accounts.form.create")}
                 </Link>
               )
             }
@@ -561,73 +568,73 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
               <thead>
                 <tr className="border-b border-border text-left text-xs text-muted-foreground">
                   <th className="w-10 py-2.5 pl-4">
-                    <Checkbox checked={allOnPage} onChange={toggleAll} aria-label="Select all on this page" />
+                    <Checkbox checked={allOnPage} onChange={toggleAll} aria-label={t("common.selectAllOnPage")} />
                   </th>
-                  <th className="py-2.5 font-medium">Description</th>
-                  <th className="py-2.5 font-medium">Category</th>
-                  <th className="py-2.5 font-medium">Account</th>
-                  <th className="py-2.5 font-medium">Date</th>
-                  <th className="py-2.5 pr-4 text-right font-medium">Amount</th>
+                  <th className="py-2.5 font-medium">{t("common.description")}</th>
+                  <th className="py-2.5 font-medium">{t("common.category")}</th>
+                  <th className="py-2.5 font-medium">{t("common.account")}</th>
+                  <th className="py-2.5 font-medium">{t("common.date")}</th>
+                  <th className="py-2.5 pr-4 text-right font-medium">{t("common.amount")}</th>
                   <th className="w-20 py-2.5 pr-4" />
                 </tr>
               </thead>
               <tbody>
-                {transactions.map((t) => {
-                  const isLinked = linkedSet.has(t.id);
+                {transactions.map((tx) => {
+                  const isLinked = linkedSet.has(tx.id);
                   return (
-                    <tr key={t.id} className={cn("group border-b border-border last:border-0 hover:bg-muted/40", selected.has(t.id) && "bg-accent/40")}>
+                    <tr key={tx.id} className={cn("group border-b border-border last:border-0 hover:bg-muted/40", selected.has(tx.id) && "bg-accent/40")}>
                       <td className="py-2.5 pl-4">
-                        <Checkbox checked={selected.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.description}`} />
+                        <Checkbox checked={selected.has(tx.id)} onChange={() => toggle(tx.id)} aria-label={t("common.selectItem", { name: tx.description })} />
                       </td>
                       <td className="py-2.5">
-                        <button type="button" onClick={() => setViewing(t)} className="flex items-center gap-3 text-left">
-                          <TxTypeIcon type={t.type} />
+                        <button type="button" onClick={() => setViewing(tx)} className="flex items-center gap-3 text-left">
+                          <TxTypeIcon type={tx.type} />
                           <span className="min-w-0">
-                            <span className="block max-w-[260px] truncate font-medium text-foreground">{t.description}</span>
+                            <span className="block max-w-[260px] truncate font-medium text-foreground">{tx.description}</span>
                             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                              {t.merchant && <span className="truncate">{t.merchant}</span>}
-                              {t.is_recurring && <Badge>Recurring</Badge>}
-                              {isLinked && <Badge tone="primary">Linked</Badge>}
+                              {tx.merchant && <span className="truncate">{tx.merchant}</span>}
+                              {tx.is_recurring && <Badge>{t("transactions.recurring")}</Badge>}
+                              {isLinked && <Badge tone="primary">{t("transactions.linked")}</Badge>}
                             </span>
                           </span>
                         </button>
                       </td>
                       <td className="py-2.5">
-                        {t.type === "transfer" ? (
+                        {tx.type === "transfer" ? (
                           <span className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground">
-                            <ArrowLeftRight className="size-3.5" /> Transfer
+                            <ArrowLeftRight className="size-3.5" /> {t("txTypes.transfer")}
                           </span>
                         ) : (
-                          <CategoryBadge category={t.category_id ? catById.get(t.category_id) : null} />
+                          <CategoryBadge category={tx.category_id ? catById.get(tx.category_id) : null} />
                         )}
                       </td>
                       <td className="py-2.5 text-[13px] text-muted-foreground">
-                        {t.type === "transfer" ? (
+                        {tx.type === "transfer" ? (
                           <span>
-                            {accountName(t.account_id)} → {accountName(t.transfer_account_id)}
+                            {accountName(tx.account_id)} → {accountName(tx.transfer_account_id)}
                           </span>
                         ) : (
-                          accountName(t.account_id)
+                          accountName(tx.account_id)
                         )}
                       </td>
-                      <td className="tabular py-2.5 text-[13px] text-muted-foreground">{date(t.transaction_date)}</td>
+                      <td className="tabular py-2.5 text-[13px] text-muted-foreground">{date(tx.transaction_date)}</td>
                       <td className="py-2.5 pr-4 text-right">
-                        <Amount type={t.type}>
-                          {t.type === "expense" ? "−" : t.type === "income" ? "+" : ""}
-                          {money(t.amount, currencyOf(t.account_id))}
+                        <Amount type={tx.type}>
+                          {tx.type === "expense" ? "−" : tx.type === "income" ? "+" : ""}
+                          {money(tx.amount, currencyOf(tx.account_id))}
                         </Amount>
                       </td>
                       <td className="py-2.5 pr-4 text-right">
                         <div className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                          <Button size="icon-sm" variant="ghost" aria-label={`Edit ${t.description}`} onClick={() => setEditing(t)} disabled={isLinked}>
+                          <Button size="icon-sm" variant="ghost" aria-label={t("common.editItem", { name: tx.description })} onClick={() => setEditing(tx)} disabled={isLinked}>
                             <Pencil />
                           </Button>
                           <ConfirmAction
-                            title="Delete transaction?"
-                            description={`"${t.description}" will be permanently removed and balances updated.`}
-                            fields={{ intent: "delete", id: t.id }}
+                            title={t("transactions.deleteTitle")}
+                            description={t("transactions.deleteNamed", { name: tx.description })}
+                            fields={{ intent: "delete", id: tx.id }}
                             trigger={(open) => (
-                              <Button size="icon-sm" variant="ghost" aria-label={`Delete ${t.description}`} onClick={open} disabled={isLinked}>
+                              <Button size="icon-sm" variant="ghost" aria-label={t("common.deleteItem", { name: tx.description })} onClick={open} disabled={isLinked}>
                                 <Trash2 />
                               </Button>
                             )}

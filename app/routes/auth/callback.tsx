@@ -17,7 +17,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const supabase = getSupabase(context);
 
   const linkError = url.searchParams.get("error_description");
-  if (linkError) throw redirect(`/login?error=${encodeURIComponent("That link is invalid or has expired.")}`);
+  if (linkError) throw redirect(`/login?error=${encodeURIComponent("auth.linkInvalid")}`);
 
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
@@ -28,5 +28,5 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   }
 
   const fallback = next === "/reset-password" ? "/forgot-password" : "/login";
-  throw redirect(`${fallback}?error=${encodeURIComponent("That link is invalid or has expired. Please try again.")}`);
+  throw redirect(`${fallback}?error=${encodeURIComponent("auth.linkInvalidRetry")}`);
 }

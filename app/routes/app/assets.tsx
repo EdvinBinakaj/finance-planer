@@ -22,15 +22,17 @@ import { ConfirmAction } from "~/components/ui/confirm-dialog";
 import { Badge } from "~/components/ui/badge";
 import { LinesChart } from "~/components/charts";
 import { CURRENCIES } from "~/lib/money";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Assets — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "nav.assets");
 
 const TYPE_META = {
-  property: { label: "Property", icon: Home },
-  vehicle: { label: "Vehicle", icon: Car },
-  investment: { label: "Investment", icon: TrendingUp },
-  cash: { label: "Cash", icon: Banknote },
-  other: { label: "Other", icon: Gem },
+  property: { icon: Home },
+  vehicle: { icon: Car },
+  investment: { icon: TrendingUp },
+  cash: { icon: Banknote },
+  other: { icon: Gem },
 } as const;
 
 export async function loader({ request, context }: Route.LoaderArgs) {
@@ -69,42 +71,43 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (intent === "create") {
       const { error } = await supabase.from("assets").insert({ ...parsed.data, user_id: user.id });
       if (error) return failDb(error, intent);
-      return ok("Asset added", { intent });
+      return ok("assets.msg.created", { intent });
     }
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid asset");
+    if (!id.success) return fail("errors.notFound");
     const { current_value, ...rest } = parsed.data;
     const { error } = await supabase.from("assets").update(rest).eq("id", id.data);
     if (error) return failDb(error, intent);
     const { error: vErr } = await supabase.rpc("record_asset_value", { p_asset: id.data, p_value: current_value, p_date: today() });
     if (vErr) return failDb(vErr, intent);
-    return ok("Asset updated", { intent });
+    return ok("assets.msg.updated", { intent });
   }
   if (intent === "value") {
     const parsed = parseForm(AssetValueSchema, form);
     if (!parsed.success) return invalid(parsed.errors, parsed.values, intent);
     const { error } = await supabase.rpc("record_asset_value", { p_asset: parsed.data.asset_id, p_value: parsed.data.value, p_date: parsed.data.valued_on });
     if (error) return failDb(error, intent);
-    return ok("Value recorded", { intent });
+    return ok("assets.msg.valued", { intent });
   }
   if (intent === "delete-valuation") {
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid valuation");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.from("asset_valuations").delete().eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Valuation removed", { intent });
+    return ok("assets.msg.valuationRemoved", { intent });
   }
   if (intent === "delete") {
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid asset");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.from("assets").delete().eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Asset deleted", { intent });
+    return ok("assets.msg.deleted", { intent });
   }
-  throw data("Unknown action", { status: 400 });
+  throw data("errors.unknownAction", { status: 400 });
 }
 
 function AssetDialog({ open, onClose, asset }: { open: boolean; onClose: () => void; asset?: AssetRow | null }) {
+  const t = useT();
   const { profile } = useAppData();
   const fetcher = useFetcher();
   useFetcherToast(fetcher, () => onClose());
@@ -114,15 +117,15 @@ function AssetDialog({ open, onClose, asset }: { open: boolean; onClose: () => v
     <Dialog
       open={open}
       onClose={onClose}
-      title={editing ? "Edit asset" : "Add asset"}
-      description="Bank and cash accounts are counted automatically in net worth — add only assets not tracked as accounts."
+      title={editing ? t("assets.editTitle") : t("assets.add")}
+      description={t("assets.formText")}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="asset-form" loading={fetcher.state !== "idle"}>
-            {editing ? "Save changes" : "Add asset"}
+            {editing ? t("common.saveChanges") : t("assets.add")}
           </Button>
         </>
       }
@@ -130,21 +133,21 @@ function AssetDialog({ open, onClose, asset }: { open: boolean; onClose: () => v
       <fetcher.Form id="asset-form" method="post" className="grid gap-4 sm:grid-cols-2" noValidate>
         <input type="hidden" name="intent" value={editing ? "update" : "create"} />
         {editing && <input type="hidden" name="id" value={asset.id} />}
-        <Field label="Name" error={errors.name} className="sm:col-span-2">
+        <Field label={t("common.name")} error={errors.name} className="sm:col-span-2">
           {(p) => <Input {...p} name="name" defaultValue={asset?.name} placeholder="e.g. Apartment, Car, ETF portfolio" autoFocus />}
         </Field>
-        <Field label="Type" error={errors.asset_type}>
+        <Field label={t("common.type")} error={errors.asset_type}>
           {(p) => (
             <Select {...p} name="asset_type" defaultValue={asset?.asset_type ?? "property"}>
-              {ASSET_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {TYPE_META[t].label}
+              {ASSET_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t(`assetTypes.${type}`)}
                 </option>
               ))}
             </Select>
           )}
         </Field>
-        <Field label="Currency" error={errors.currency}>
+        <Field label={t("common.currency")} error={errors.currency}>
           {(p) => (
             <Select {...p} name="currency" defaultValue={asset?.currency ?? profile.currency}>
               {CURRENCIES.map((c) => (
@@ -155,10 +158,10 @@ function AssetDialog({ open, onClose, asset }: { open: boolean; onClose: () => v
             </Select>
           )}
         </Field>
-        <Field label="Current value" error={errors.current_value} className="sm:col-span-2">
+        <Field label={t("assets.currentValue")} error={errors.current_value} className="sm:col-span-2">
           {(p) => <Input {...p} name="current_value" inputMode="decimal" className="tabular" defaultValue={asset ? toMoneyString(asset.current_value) : ""} />}
         </Field>
-        <Field label="Description" error={errors.description} className="sm:col-span-2">
+        <Field label={t("common.description")} error={errors.description} className="sm:col-span-2">
           {(p) => <Textarea {...p} name="description" rows={2} defaultValue={asset?.description ?? ""} />}
         </Field>
       </fetcher.Form>
@@ -167,6 +170,7 @@ function AssetDialog({ open, onClose, asset }: { open: boolean; onClose: () => v
 }
 
 function ValueDialog({ asset, onClose }: { asset: AssetRow | null; onClose: () => void }) {
+  const t = useT();
   const fetcher = useFetcher();
   useFetcherToast(fetcher, () => onClose());
   const errors = fieldErrors(fetcher.data);
@@ -176,15 +180,15 @@ function ValueDialog({ asset, onClose }: { asset: AssetRow | null; onClose: () =
       open
       onClose={onClose}
       size="sm"
-      title={`Update value — ${asset.name}`}
-      description="Each valuation is kept in the history. The latest one is the current value."
+      title={t("assets.updateValueTitle", { name: asset.name })}
+      description={t("assets.updateValueText")}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="value-form" loading={fetcher.state !== "idle"}>
-            Save value
+            {t("assets.saveValue")}
           </Button>
         </>
       }
@@ -192,10 +196,10 @@ function ValueDialog({ asset, onClose }: { asset: AssetRow | null; onClose: () =
       <fetcher.Form id="value-form" method="post" className="grid gap-4" noValidate>
         <input type="hidden" name="intent" value="value" />
         <input type="hidden" name="asset_id" value={asset.id} />
-        <Field label={`Value (${asset.currency})`} error={errors.value}>
+        <Field label={t("assets.valueIn", { currency: asset.currency })} error={errors.value}>
           {(p) => <Input {...p} name="value" inputMode="decimal" className="tabular" defaultValue={toMoneyString(asset.current_value)} autoFocus />}
         </Field>
-        <Field label="Valuation date" error={errors.valued_on}>
+        <Field label={t("assets.valuationDate")} error={errors.valued_on}>
           {(p) => <Input {...p} type="date" name="valued_on" defaultValue={today()} max={today()} />}
         </Field>
       </fetcher.Form>
@@ -204,6 +208,7 @@ function ValueDialog({ asset, onClose }: { asset: AssetRow | null; onClose: () =
 }
 
 export default function Assets({ loaderData }: Route.ComponentProps) {
+  const t = useT();
   const { assets, liabilities, base, valuations, assetId } = loaderData;
   const { accounts } = useAppData();
   const { money, date } = useFormat();
@@ -224,33 +229,33 @@ export default function Assets({ loaderData }: Route.ComponentProps) {
   return (
     <>
       <PageHeader
-        title="Assets"
-        description="Property, vehicles, investments and other things you own."
+        title={t("nav.assets")}
+        description={t("assets.description")}
         actions={
           <>
             <Link to="/net-worth" className={buttonClass("outline")}>
-              <LineIcon /> Net worth
+              <LineIcon /> {t("nav.netWorth")}
             </Link>
             <Button onClick={() => setCreating(true)}>
-              <Plus /> Add asset
+              <Plus /> {t("assets.add")}
             </Button>
           </>
         }
       />
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
-        <StatCard label="Tracked assets" value={money(totalAssets)} footer={<span>+ {money(accountsPositive)} in accounts</span>} />
-        <StatCard label="Total liabilities" value={money(totalLiabilities)} footer={<span>Debts and negative balances</span>} />
-        <StatCard label="Net worth" value={money(totalAssets.plus(accountsPositive).minus(totalLiabilities))} footer={<span>Assets − liabilities</span>} />
+        <StatCard label={t("assets.tracked")} value={money(totalAssets)} footer={<span>{t("assets.inAccounts", { amount: money(accountsPositive) })}</span>} />
+        <StatCard label={t("netWorth.totalLiabilities")} value={money(totalLiabilities)} footer={<span>{t("assets.liabilitiesHint")}</span>} />
+        <StatCard label={t("nav.netWorth")} value={money(totalAssets.plus(accountsPositive).minus(totalLiabilities))} footer={<span>{t("netWorth.formula")}</span>} />
       </div>
       {assets.length === 0 ? (
         <Card>
           <EmptyState
             icon={Gem}
-            title="No assets yet"
-            description="Add your home, car or investment portfolio to see your complete net worth."
+            title={t("assets.empty")}
+            description={t("assets.emptyText")}
             action={
               <Button onClick={() => setCreating(true)}>
-                <Plus /> Add asset
+                <Plus /> {t("assets.add")}
               </Button>
             }
           />
@@ -262,7 +267,7 @@ export default function Assets({ loaderData }: Route.ComponentProps) {
             return (
               <section key={g.type}>
                 <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-muted-foreground">
-                  <Meta.icon className="size-4" aria-hidden /> {Meta.label}
+                  <Meta.icon className="size-4" aria-hidden /> {t(`assetTypes.${g.type}`)}
                 </h2>
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {g.items.map((a) => (
@@ -283,17 +288,17 @@ export default function Assets({ loaderData }: Route.ComponentProps) {
                           {(close) => (
                             <>
                               <DropdownItem icon={<TrendingUp />} onSelect={() => (close(), setValuing(a))}>
-                                Update value
+                                {t("assets.updateValue")}
                               </DropdownItem>
                               <DropdownItem icon={<History />} onSelect={() => (close(), navigate(`?asset=${a.id}`, { preventScrollReset: true }))}>
-                                Value history
+                                {t("assets.valueHistory")}
                               </DropdownItem>
                               <DropdownItem icon={<Pencil />} onSelect={() => (close(), setEditing(a))}>
-                                Edit
+                                {t("common.edit")}
                               </DropdownItem>
                               <DropdownSeparator />
                               <DropdownItem danger icon={<Trash2 />} onSelect={() => (close(), setDeleting(a.id))}>
-                                Delete
+                                {t("common.delete")}
                               </DropdownItem>
                             </>
                           )}
@@ -319,8 +324,8 @@ export default function Assets({ loaderData }: Route.ComponentProps) {
       <ConfirmAction
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete asset?"
-        description="The asset and its value history are permanently removed."
+        title={t("assets.deleteTitle")}
+        description={t("assets.deleteText")}
         fields={{ intent: "delete", id: deleting ?? "" }}
       />
       <Dialog
@@ -330,7 +335,7 @@ export default function Assets({ loaderData }: Route.ComponentProps) {
           n.delete("asset");
           navigate(`?${n}`, { replace: true, preventScrollReset: true });
         }}
-        title={`${historyAsset?.name ?? "Asset"} — value history`}
+        title={t("assets.historyTitle", { name: historyAsset?.name ?? "" })}
         size="lg"
       >
         {valuations && valuations.length > 0 ? (
@@ -339,7 +344,7 @@ export default function Assets({ loaderData }: Route.ComponentProps) {
               area
               data={valuations.map((v) => ({ date: v.valued_on, value: toChartNumber(v.value) }))}
               xKey="date"
-              series={[{ key: "value", name: "Value" }]}
+              series={[{ key: "value", name: t("assets.value") }]}
               format={(v) => money(v, historyAsset?.currency)}
               compactFormat={(v) => money(v, historyAsset?.currency, { compact: true })}
               labelFormat={(d) => date(d)}
@@ -353,12 +358,12 @@ export default function Assets({ loaderData }: Route.ComponentProps) {
                     <span className="tabular font-medium">{money(v.value, historyAsset?.currency)}</span>
                     {valuations.length > 1 && (
                       <ConfirmAction
-                        title="Remove valuation?"
-                        description="This history entry is removed. The current value is not changed."
-                        confirmLabel="Remove"
+                        title={t("assets.removeTitle")}
+                        description={t("assets.removeText")}
+                        confirmLabel={t("common.remove")}
                         fields={{ intent: "delete-valuation", id: v.id }}
                         trigger={(open) => (
-                          <Button size="icon-sm" variant="ghost" aria-label="Remove valuation" onClick={open}>
+                          <Button size="icon-sm" variant="ghost" aria-label={t("assets.removeTitle")} onClick={open}>
                             <Trash2 />
                           </Button>
                         )}
@@ -370,7 +375,7 @@ export default function Assets({ loaderData }: Route.ComponentProps) {
             </ul>
           </>
         ) : (
-          <p className="py-6 text-center text-sm text-muted-foreground">No valuations yet.</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">{t("assets.noValuations")}</p>
         )}
       </Dialog>
     </>

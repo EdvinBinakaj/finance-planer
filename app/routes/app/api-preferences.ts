@@ -18,7 +18,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   const supabase = getSupabase(context);
   const user = getUser(context);
   const parsed = Intent.safeParse(Object.fromEntries(await request.formData()));
-  if (!parsed.success) return data({ ok: false as const, error: "Invalid preference update" }, { status: 400 });
+  if (!parsed.success) return data({ ok: false as const, error: "errors.invalidPreferences" }, { status: 400 });
 
   const { preferences } = await getProfile(supabase, user.id);
   const next: Preferences = structuredClone(preferences);
@@ -30,23 +30,23 @@ export async function action({ request, context }: Route.ActionArgs) {
     try {
       raw = JSON.parse(input.appearance);
     } catch {
-      return data({ ok: false as const, error: "Invalid appearance settings" }, { status: 400 });
+      return data({ ok: false as const, error: "errors.invalidPreferences" }, { status: 400 });
     }
     const a = AppearanceSchema.safeParse(raw);
-    if (!a.success) return data({ ok: false as const, error: "Invalid appearance settings" }, { status: 400 });
+    if (!a.success) return data({ ok: false as const, error: "errors.invalidPreferences" }, { status: 400 });
     next.appearance = a.data;
   }
   if (input.intent === "widgets") {
     const w = z.array(z.enum(DASHBOARD_WIDGETS)).safeParse(input.widgets ? input.widgets.split(",") : []);
-    if (!w.success) return data({ ok: false as const, error: "Invalid widgets" }, { status: 400 });
+    if (!w.success) return data({ ok: false as const, error: "errors.invalidPreferences" }, { status: 400 });
     next.dashboardWidgets = w.data;
   }
 
   const { error } = await supabase.from("profiles").update({ preferences: next }).eq("id", user.id);
   if (error) return data({ ok: false as const, error: dbMessage(error) }, { status: 400 });
-  return { ok: true as const, message: input.intent === "appearance" ? "Appearance saved" : input.intent === "widgets" ? "Dashboard updated" : undefined };
+  return { ok: true as const, message: input.intent === "appearance" ? "settings.appearance.msg.saved" : input.intent === "widgets" ? "dashboard.msg.updated" : undefined };
 }
 
 export function loader() {
-  throw data("Not found", { status: 404 });
+  throw data("errors.notFoundText", { status: 404 });
 }

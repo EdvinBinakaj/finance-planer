@@ -16,7 +16,7 @@ const optionalText = (max: number) =>
     .optional()
     .transform((v) => (v ? v : null));
 
-export const uuid = z.uuid("Invalid id");
+export const uuid = z.uuid("validation.invalidId");
 const optionalUuid = z
   .string()
   .optional()
@@ -29,17 +29,17 @@ export const money = (opts: { allowZero?: boolean; allowNegative?: boolean } = {
     .string()
     .trim()
     .transform((v) => v.replace(/\s/g, "").replace(/,(?=\d{1,2}$)/, ".").replace(/,/g, ""))
-    .refine((v) => /^-?\d{1,12}(\.\d{1,2})?$/.test(v), "Enter a valid amount (max. 2 decimals)")
-    .refine((v) => opts.allowNegative || !v.startsWith("-"), "Amount cannot be negative")
-    .refine((v) => opts.allowZero || Number(v) !== 0, "Amount must not be zero");
+    .refine((v) => /^-?\d{1,12}(\.\d{1,2})?$/.test(v), "validation.amountFormat")
+    .refine((v) => opts.allowNegative || !v.startsWith("-"), "validation.amountNegative")
+    .refine((v) => opts.allowZero || Number(v) !== 0, "validation.amountZero");
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date");
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "validation.date");
 const optionalDate = z
   .string()
   .optional()
   .transform((v) => (v ? v : null))
   .pipe(isoDate.nullable());
-const currency = z.string().regex(/^[A-Z]{3}$/, "Choose a currency");
+const currency = z.string().regex(/^[A-Z]{3}$/, "validation.currency");
 const hexColor = z
   .string()
   .regex(/^#[0-9a-fA-F]{6}$/)
@@ -54,42 +54,42 @@ const checkbox = z
 
 export const passwordSchema = z
   .string()
-  .min(8, "Use at least 8 characters")
-  .max(72, "Use at most 72 characters")
-  .regex(/[A-Za-z]/, "Include at least one letter")
-  .regex(/\d/, "Include at least one number");
+  .min(8, "validation.passwordMin")
+  .max(72, "validation.passwordMax")
+  .regex(/[A-Za-z]/, "validation.passwordLetter")
+  .regex(/\d/, "validation.passwordNumber");
 
 export const LoginSchema = z.object({
-  email: z.email("Enter a valid email").trim().toLowerCase(),
-  password: z.string().min(1, "Enter your password"),
+  email: z.email("validation.email").trim().toLowerCase(),
+  password: z.string().min(1, "validation.passwordRequired"),
   remember: checkbox,
   redirectTo: z.string().optional(),
 });
 
 export const RegisterSchema = z
   .object({
-    fullName: trimmed(80).min(2, "Enter your full name"),
-    email: z.email("Enter a valid email").trim().toLowerCase(),
+    fullName: trimmed(80).min(2, "validation.fullName"),
+    email: z.email("validation.email").trim().toLowerCase(),
     password: passwordSchema,
     confirmPassword: z.string(),
   })
-  .refine((d) => d.password === d.confirmPassword, { path: ["confirmPassword"], message: "Passwords do not match" });
+  .refine((d) => d.password === d.confirmPassword, { path: ["confirmPassword"], message: "validation.passwordMismatch" });
 
-export const ForgotPasswordSchema = z.object({ email: z.email("Enter a valid email").trim().toLowerCase() });
+export const ForgotPasswordSchema = z.object({ email: z.email("validation.email").trim().toLowerCase() });
 
 export const ResetPasswordSchema = z
   .object({ password: passwordSchema, confirmPassword: z.string() })
-  .refine((d) => d.password === d.confirmPassword, { path: ["confirmPassword"], message: "Passwords do not match" });
+  .refine((d) => d.password === d.confirmPassword, { path: ["confirmPassword"], message: "validation.passwordMismatch" });
 
 export const ChangePasswordSchema = z
-  .object({ currentPassword: z.string().min(1, "Enter your current password"), password: passwordSchema, confirmPassword: z.string() })
-  .refine((d) => d.password === d.confirmPassword, { path: ["confirmPassword"], message: "Passwords do not match" });
+  .object({ currentPassword: z.string().min(1, "validation.currentPassword"), password: passwordSchema, confirmPassword: z.string() })
+  .refine((d) => d.password === d.confirmPassword, { path: ["confirmPassword"], message: "validation.passwordMismatch" });
 
 /* ---------- finance entities ---------- */
 
 export const ACCOUNT_TYPES = ["checking", "savings", "cash", "credit_card", "investment", "other"] as const;
 export const AccountSchema = z.object({
-  name: trimmed(80).min(1, "Enter a name"),
+  name: trimmed(80).min(1, "validation.name"),
   account_type: z.enum(ACCOUNT_TYPES),
   institution: optionalText(80),
   currency,
@@ -102,7 +102,7 @@ export const AccountSchema = z.object({
 export const TransactionSchema = z
   .object({
     type: z.enum(["income", "expense", "transfer"]),
-    description: trimmed(200).min(1, "Enter a description"),
+    description: trimmed(200).min(1, "validation.description"),
     amount: money(),
     account_id: uuid,
     transfer_account_id: optionalUuid,
@@ -120,9 +120,9 @@ export const TransactionSchema = z
   })
   .superRefine((d, ctx) => {
     if (d.type === "transfer") {
-      if (!d.transfer_account_id) ctx.addIssue({ code: "custom", path: ["transfer_account_id"], message: "Choose the destination account" });
+      if (!d.transfer_account_id) ctx.addIssue({ code: "custom", path: ["transfer_account_id"], message: "validation.transferTarget" });
       else if (d.transfer_account_id === d.account_id)
-        ctx.addIssue({ code: "custom", path: ["transfer_account_id"], message: "Choose a different account" });
+        ctx.addIssue({ code: "custom", path: ["transfer_account_id"], message: "validation.transferSame" });
     }
   })
   .transform((d): Omit<typeof d, "transfer_amount" | "category_id" | "transfer_account_id"> & {
@@ -138,7 +138,7 @@ export const TransactionSchema = z
 export const CSV_IMPORT_LIMIT = 5000;
 export const ImportRowSchema = z.object({
   date: isoDate,
-  description: trimmed(200).min(1, "Missing description"),
+  description: trimmed(200).min(1, "validation.missingDescription"),
   amount: money(),
   type: z.enum(["income", "expense"]),
   category: z.string().trim().optional(),
@@ -148,7 +148,7 @@ export const ImportRowSchema = z.object({
 });
 
 export const CategorySchema = z.object({
-  name: trimmed(50).min(1, "Enter a name"),
+  name: trimmed(50).min(1, "validation.name"),
   type: z.enum(["income", "expense"]),
   color: hexColor,
   icon: optionalText(40),
@@ -157,7 +157,7 @@ export const CategorySchema = z.object({
 export const BUDGET_PERIODS = ["weekly", "monthly", "quarterly", "yearly", "custom"] as const;
 export const BudgetSchema = z
   .object({
-    name: trimmed(80).min(1, "Enter a name"),
+    name: trimmed(80).min(1, "validation.name"),
     amount: money(),
     period: z.enum(BUDGET_PERIODS),
     category_id: optionalUuid,
@@ -165,13 +165,13 @@ export const BudgetSchema = z
     end_date: optionalDate,
     alert_percentage: z.coerce.number().int().min(1).max(100),
   })
-  .refine((d) => d.period !== "custom" || !!d.end_date, { path: ["end_date"], message: "Custom budgets need an end date" })
-  .refine((d) => !d.end_date || d.end_date >= d.start_date, { path: ["end_date"], message: "End date must be after start" });
+  .refine((d) => d.period !== "custom" || !!d.end_date, { path: ["end_date"], message: "validation.customEndDate" })
+  .refine((d) => !d.end_date || d.end_date >= d.start_date, { path: ["end_date"], message: "validation.endAfterStart" });
 
 export const FREQUENCIES = ["weekly", "biweekly", "monthly", "quarterly", "yearly"] as const;
 export const RecurringSchema = z
   .object({
-    name: trimmed(80).min(1, "Enter a name"),
+    name: trimmed(80).min(1, "validation.name"),
     amount: money(),
     type: z.enum(["income", "expense"]),
     frequency: z.enum(FREQUENCIES),
@@ -185,10 +185,10 @@ export const RecurringSchema = z
     reminder_days: z.coerce.number().int().min(0).max(60),
     notes: optionalText(1000),
   })
-  .refine((d) => !d.end_date || d.end_date >= d.start_date, { path: ["end_date"], message: "End date must be after start" });
+  .refine((d) => !d.end_date || d.end_date >= d.start_date, { path: ["end_date"], message: "validation.endAfterStart" });
 
 export const GoalSchema = z.object({
-  name: trimmed(80).min(1, "Enter a name"),
+  name: trimmed(80).min(1, "validation.name"),
   description: optionalText(500),
   target_amount: money(),
   target_date: optionalDate,
@@ -209,19 +209,19 @@ export const ContributionSchema = z.object({
 export const DEBT_TYPES = ["loan", "credit_card", "mortgage", "student_loan", "auto_loan", "personal", "other"] as const;
 export const DebtSchema = z
   .object({
-    name: trimmed(80).min(1, "Enter a name"),
+    name: trimmed(80).min(1, "validation.name"),
     creditor: optionalText(80),
     debt_type: z.enum(DEBT_TYPES),
     original_amount: money(),
     current_balance: money({ allowZero: true }),
-    interest_rate: z.string().trim().regex(/^\d{1,3}(\.\d{1,3})?$/, "Enter a rate like 4.5"),
+    interest_rate: z.string().trim().regex(/^\d{1,3}(\.\d{1,3})?$/, "validation.rate"),
     minimum_payment: money({ allowZero: true }),
     due_date: optionalDate,
     notes: optionalText(1000),
   })
   .refine((d) => Number(d.current_balance) <= Number(d.original_amount), {
     path: ["current_balance"],
-    message: "Remaining balance cannot exceed the original amount",
+    message: "validation.balanceExceeds",
   });
 
 export const DebtPaymentSchema = z.object({
@@ -239,19 +239,19 @@ export const DebtPaymentSchema = z.object({
 
 export const PlanSchema = z
   .object({
-    name: trimmed(80).min(1, "Enter a name"),
+    name: trimmed(80).min(1, "validation.name"),
     description: optionalText(1000),
     plan_type: z.enum(["monthly", "yearly", "custom"]),
     start_date: isoDate,
     end_date: optionalDate,
     status: z.enum(["active", "completed", "archived"]).default("active"),
   })
-  .refine((d) => !d.end_date || d.end_date >= d.start_date, { path: ["end_date"], message: "End date must be after start" });
+  .refine((d) => !d.end_date || d.end_date >= d.start_date, { path: ["end_date"], message: "validation.endAfterStart" });
 
 export const PLANNED_TYPES = ["income", "expense", "savings", "purchase", "milestone"] as const;
 export const PlannedItemSchema = z.object({
   plan_id: uuid,
-  title: trimmed(120).min(1, "Enter a title"),
+  title: trimmed(120).min(1, "validation.title"),
   amount: money({ allowZero: true }),
   type: z.enum(PLANNED_TYPES),
   planned_date: isoDate,
@@ -263,7 +263,7 @@ export const PlannedItemSchema = z.object({
 
 export const ASSET_TYPES = ["property", "vehicle", "investment", "cash", "other"] as const;
 export const AssetSchema = z.object({
-  name: trimmed(80).min(1, "Enter a name"),
+  name: trimmed(80).min(1, "validation.name"),
   asset_type: z.enum(ASSET_TYPES),
   current_value: money({ allowZero: true }),
   currency,
@@ -278,7 +278,7 @@ export const AssetValueSchema = z.object({
 
 export const NOTE_COLORS = ["default", "blue", "emerald", "amber", "rose", "violet"] as const;
 export const NoteSchema = z.object({
-  title: trimmed(120).min(1, "Enter a title"),
+  title: trimmed(120).min(1, "validation.title"),
   content: optionalText(20000),
   color: z.enum(NOTE_COLORS).default("default"),
   is_pinned: checkbox,
@@ -291,9 +291,6 @@ export const NUMBER_FORMATS = ["en-US", "de-DE", "fr-FR", "de-CH", "en-IN"] as c
 export const LANGUAGES = [
   { value: "en", label: "English" },
   { value: "de", label: "Deutsch" },
-  { value: "fr", label: "Français" },
-  { value: "es", label: "Español" },
-  { value: "it", label: "Italiano" },
   { value: "sq", label: "Shqip" },
 ] as const;
 
@@ -331,11 +328,11 @@ export function parsePreferences(value: unknown): Preferences {
   return base;
 }
 
-export const ProfileSchema = z.object({ full_name: trimmed(80).min(2, "Enter your full name") });
+export const ProfileSchema = z.object({ full_name: trimmed(80).min(2, "validation.fullName") });
 
 export const RegionalSchema = z.object({
   currency,
-  locale: z.string().min(2).max(10),
+  locale: z.enum(["en", "de", "sq"], "validation.language"),
   timezone: z.string().min(1).max(60),
   dateFormat: z.enum(DATE_FORMATS),
   numberFormat: z.enum(NUMBER_FORMATS),
@@ -356,7 +353,8 @@ export function parseForm<T extends z.ZodType>(
   const errors: FieldErrors = {};
   for (const issue of result.error.issues) {
     const key = String(issue.path[0] ?? "_form");
-    (errors[key] ??= []).push(issue.message);
+    // Our messages are translation keys; Zod's built-in English messages become a generic key.
+    (errors[key] ??= []).push(issue.message.startsWith("validation.") ? issue.message : "validation.invalid");
   }
   return { success: false, errors, values };
 }

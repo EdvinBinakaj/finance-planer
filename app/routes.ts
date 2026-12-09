@@ -12,6 +12,9 @@ export default [
     route("forgot-password", "routes/auth/forgot-password.tsx"),
   ]),
 
+  // UI language before sign-in (cookie)
+  route("api/language", "routes/api/language.ts"),
+
   // Scheduled job endpoint (secret-protected)
   route("api/cron/recurring", "routes/api/cron-recurring.ts"),
 

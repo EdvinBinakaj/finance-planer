@@ -97,7 +97,27 @@ export function monthRange(start: string, end: string): string[] {
 
 export type DateFormatPref = "MMM d, yyyy" | "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd" | "d. MMM yyyy";
 
-export function formatDate(s: string | null | undefined, pref: DateFormatPref = "MMM d, yyyy", locale = "en-US"): string {
+/**
+ * Language-specific date wording. Built from the translation files (not from
+ * Intl) so the server and every browser render identical text — some browsers
+ * ship without locale data for e.g. Albanian and would silently fall back.
+ */
+export type DateText = {
+  /** Short month name, 0-11. */
+  month: (index: number) => string;
+  /** e.g. "Dec 9, 2026" / "9. Dez. 2026" / "9 dhj 2026" */
+  medium: (d: Date) => string;
+  /** e.g. "9. Dec 2026" */
+  dotted: (d: Date) => string;
+  /** e.g. "Wed, Dec 9" */
+  weekdayDay: (d: Date) => string;
+  /** e.g. "Dec 26" */
+  monthYear: (d: Date) => string;
+  /** "Today", "In 3 days", "2 days ago" … */
+  relative: (days: number) => string;
+};
+
+export function formatDate(s: string | null | undefined, pref: DateFormatPref, text: DateText): string {
   if (!s) return "—";
   const d = parseISODate(s);
   const dd = String(d.getDate()).padStart(2, "0");
@@ -111,22 +131,17 @@ export function formatDate(s: string | null | undefined, pref: DateFormatPref = 
     case "yyyy-MM-dd":
       return `${yyyy}-${mm}-${dd}`;
     case "d. MMM yyyy":
-      return d.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+      return text.dotted(d);
     default:
-      return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+      return text.medium(d);
   }
 }
 
-export function formatMonthLabel(key: string, locale = "en-US"): string {
-  const d = parseISODate(key + "-01");
-  return d.toLocaleDateString(locale, { month: "short", year: "2-digit" });
+export function formatMonthLabel(key: string, text: DateText): string {
+  return text.monthYear(parseISODate(key + "-01"));
 }
 
-export function relativeDays(target: string, from = today()): string {
-  const n = daysBetween(from, target);
-  if (n === 0) return "Today";
-  if (n === 1) return "Tomorrow";
-  if (n === -1) return "Yesterday";
-  if (n < 0) return `${-n} days ago`;
-  return `In ${n} days`;
+/** "Today", "Tomorrow", "In 3 days", "2 days ago" in the UI language. */
+export function relativeDays(target: string, from: string, text: DateText): string {
+  return text.relative(daysBetween(from, target));
 }

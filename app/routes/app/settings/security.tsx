@@ -12,8 +12,10 @@ import { Button } from "~/components/ui/button";
 import { Field } from "~/components/ui/input";
 import { PasswordInput } from "~/components/auth/password-input";
 import { ConfirmAction } from "~/components/ui/confirm-dialog";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Security — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "settings.tabs.security");
 
 export async function action({ request, context }: Route.ActionArgs) {
   const supabase = getSupabase(context);
@@ -26,34 +28,35 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (!parsed.success) return invalid(parsed.errors, undefined, intent);
     // Re-authenticate with the current password before allowing the change.
     const check = await supabase.auth.signInWithPassword({ email: user.email!, password: parsed.data.currentPassword });
-    if (check.error) return invalid({ currentPassword: ["Current password is incorrect"] }, undefined, intent);
-    if (parsed.data.currentPassword === parsed.data.password) return invalid({ password: ["Choose a password different from your current one"] }, undefined, intent);
+    if (check.error) return invalid({ currentPassword: ["validation.currentPasswordWrong"] }, undefined, intent);
+    if (parsed.data.currentPassword === parsed.data.password) return invalid({ password: ["auth.reset.samePassword"] }, undefined, intent);
     const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
-    if (error) return fail(error.status === 422 ? "That password is not allowed. Choose a stronger one." : "Could not update password. Please try again.", 400, intent);
-    return ok("Password updated", { intent });
+    if (error) return fail(error.status === 422 ? "auth.register.weakPassword" : "auth.reset.failed", 400, intent);
+    return ok("settings.security.msg.passwordUpdated", { intent });
   }
 
   if (intent === "reset-email") {
     const origin = new URL(request.url).origin;
     const { error } = await supabase.auth.resetPasswordForEmail(user.email!, { redirectTo: `${origin}/auth/callback?next=/reset-password` });
-    if (error) return fail(error.status === 429 ? "Too many requests. Please wait a minute and try again." : "Could not send the email. Please try again.", 400, intent);
-    return ok(`Reset link sent to ${user.email}`, { intent });
+    if (error) return fail(error.status === 429 ? "auth.forgot.rateLimited" : "settings.security.msg.emailFailed", 400, intent);
+    return ok("settings.security.msg.resetSent", { intent, params: { email: user.email ?? "" } });
   }
 
   if (intent === "signout-others") {
     const { error } = await supabase.auth.signOut({ scope: "others" });
-    if (error) return fail("Could not sign out other sessions.", 400, intent);
-    return ok("Signed out of all other devices", { intent });
+    if (error) return fail("settings.security.msg.signOutFailed", 400, intent);
+    return ok("settings.security.msg.signedOutOthers", { intent });
   }
 
   if (intent === "signout-all") {
     await supabase.auth.signOut({ scope: "global" });
     throw redirect("/login?notice=signed-out");
   }
-  throw data("Unknown action", { status: 400 });
+  throw data("errors.unknownAction", { status: 400 });
 }
 
 export default function Security() {
+  const t = useT();
   const { user } = useAppData();
   const pw = useFetcher();
   const formRef = useRef<HTMLFormElement>(null);
@@ -65,23 +68,23 @@ export default function Security() {
   return (
     <>
       <Card>
-        <CardHeader title="Change password" description="You'll stay signed in on this device." />
+        <CardHeader title={t("settings.security.changePassword")} description={t("settings.security.changePasswordText")} />
         <CardBody>
           <pw.Form ref={formRef} method="post" className="grid max-w-md gap-4" noValidate>
             <input type="hidden" name="intent" value="change-password" />
             <input type="text" name="username" autoComplete="username" value={user.email} readOnly hidden />
-            <Field label="Current password" error={errors.currentPassword}>
+            <Field label={t("settings.security.currentPassword")} error={errors.currentPassword}>
               {(p) => <PasswordInput {...p} name="currentPassword" autoComplete="current-password" required />}
             </Field>
-            <Field label="New password" error={errors.password} hint="At least 8 characters with a letter and a number.">
+            <Field label={t("auth.newPassword")} error={errors.password} hint={t("auth.passwordHint")}>
               {(p) => <PasswordInput {...p} name="password" autoComplete="new-password" required />}
             </Field>
-            <Field label="Confirm new password" error={errors.confirmPassword}>
+            <Field label={t("auth.confirmNewPassword")} error={errors.confirmPassword}>
               {(p) => <PasswordInput {...p} name="confirmPassword" autoComplete="new-password" required />}
             </Field>
             <div>
               <Button type="submit" loading={pw.state !== "idle"}>
-                <KeyRound /> Update password
+                <KeyRound /> {t("auth.updatePassword")}
               </Button>
             </div>
           </pw.Form>
@@ -89,43 +92,43 @@ export default function Security() {
       </Card>
 
       <Card>
-        <CardHeader title="Password reset email" description={`Send a secure reset link to ${user.email}.`} />
+        <CardHeader title={t("settings.security.resetEmail")} description={t("settings.security.resetEmailText", { email: user.email })} />
         <CardBody>
           <Button variant="outline" loading={reset.state !== "idle"} onClick={() => reset.submit({ intent: "reset-email" }, { method: "post" })}>
-            <Mail /> Send reset link
+            <Mail /> {t("auth.forgot.submit")}
           </Button>
         </CardBody>
       </Card>
 
       <Card>
-        <CardHeader title="Sessions" description="Sign out of Ledgerly on this or other devices." />
+        <CardHeader title={t("settings.security.sessions")} description={t("settings.security.sessionsText")} />
         <CardBody className="flex flex-wrap gap-2">
           <Form method="post" action="/logout">
             <Button type="submit" variant="outline">
-              <LogOut /> Sign out of this device
+              <LogOut /> {t("settings.security.signOutThis")}
             </Button>
           </Form>
           <ConfirmAction
             trigger={(open) => (
               <Button variant="outline" onClick={open}>
-                <MonitorSmartphone /> Sign out other devices
+                <MonitorSmartphone /> {t("settings.security.signOutOthers")}
               </Button>
             )}
-            title="Sign out other devices?"
-            description="Every other browser and device signed in to your account will be signed out. This device stays signed in."
-            confirmLabel="Sign out others"
+            title={t("settings.security.signOutOthersTitle")}
+            description={t("settings.security.signOutOthersText")}
+            confirmLabel={t("settings.security.signOutOthersConfirm")}
             tone="primary"
             fields={{ intent: "signout-others" }}
           />
           <ConfirmAction
             trigger={(open) => (
               <Button variant="ghost" className="text-danger" onClick={open}>
-                <LogOut /> Sign out everywhere
+                <LogOut /> {t("settings.security.signOutAll")}
               </Button>
             )}
-            title="Sign out everywhere?"
-            description="All sessions, including this one, will end. You'll need to sign in again."
-            confirmLabel="Sign out everywhere"
+            title={t("settings.security.signOutAllTitle")}
+            description={t("settings.security.signOutAllText")}
+            confirmLabel={t("settings.security.signOutAll")}
             fields={{ intent: "signout-all" }}
           />
         </CardBody>

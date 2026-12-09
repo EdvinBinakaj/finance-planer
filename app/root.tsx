@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+import { I18nextProvider, useTranslation } from "react-i18next";
 import {
   isRouteErrorResponse,
   Link,
@@ -15,14 +16,19 @@ import { supabaseMiddleware } from "./lib/auth.server";
 import { getPublicEnv } from "./lib/env.server";
 import { applyAppearance, DEFAULT_APPEARANCE, themeBootScript, themeStyleSheet, type Appearance } from "./lib/theme";
 import { ToastProvider } from "./components/ui/toast";
+import { getI18n, negotiateLang, normalizeLang, readLangCookie } from "./lib/i18n";
+import { pageTitle } from "./lib/meta";
 import { buttonClass } from "./components/ui/button";
 import "./app.css";
 
 export const middleware: Route.MiddlewareFunction[] = [supabaseMiddleware];
 
-export function loader() {
+export function loader({ request }: Route.LoaderArgs) {
+  // Language before sign-in: saved choice (cookie), else the browser's preference.
+  // Signed-in users use their profile language (see routes/app/layout).
+  const lang = readLangCookie(request.headers.get("Cookie")) ?? negotiateLang(request.headers.get("Accept-Language"));
   // Fails fast with a readable message if the environment is misconfigured.
-  return { ENV: getPublicEnv() };
+  return { ENV: getPublicEnv(), lang };
 }
 
 export const links: Route.LinksFunction = () => [
@@ -35,8 +41,8 @@ export const links: Route.LinksFunction = () => [
   { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
 ];
 
-export const meta: Route.MetaFunction = () => [
-  { title: "Ledgerly — Finance Planner" },
+export const meta: Route.MetaFunction = ({ matches }) => [
+  ...pageTitle(matches, "meta.appTitle"),
   { name: "description", content: "Plan, track and grow your personal finances." },
 ];
 
@@ -45,8 +51,17 @@ function useAppearance(): Appearance {
   return appData?.preferences?.appearance ?? DEFAULT_APPEARANCE;
 }
 
+/** Profile language when signed in, else the root loader's language. */
+function useUiLang() {
+  const root = useRouteLoaderData("root") as { lang?: string } | undefined;
+  const app = useRouteLoaderData("routes/app/layout") as { profile?: { locale?: string } } | undefined;
+  return normalizeLang(app?.profile?.locale ?? root?.lang);
+}
+
 export function Layout({ children }: { children: React.ReactNode }) {
   const appearance = useAppearance();
+  const lang = useUiLang();
+  const i18n = useMemo(() => getI18n(lang), [lang]);
 
   useEffect(() => {
     applyAppearance(appearance);
@@ -59,7 +74,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <html
-      lang="en"
+      lang={lang}
       suppressHydrationWarning
       data-density={appearance.density}
       data-reduced-motion={String(appearance.reducedMotion)}
@@ -73,7 +88,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Links />
       </head>
       <body className="min-h-dvh">
-        <ToastProvider>{children}</ToastProvider>
+        <I18nextProvider i18n={i18n}>
+          <ToastProvider>{children}</ToastProvider>
+        </I18nextProvider>
         <ScrollRestoration />
         <Scripts />
       </body>
@@ -86,15 +103,21 @@ export default function App() {
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  const { t } = useTranslation();
   let status = 500;
-  let message = "Something went wrong";
-  let details = "An unexpected error occurred. Please try again.";
+  let message: string = t("errors.boundaryTitle");
+  let details: string = t("errors.boundaryText");
   let stack: string | undefined;
 
   if (isRouteErrorResponse(error)) {
     status = error.status;
-    message = error.status === 404 ? "Page not found" : "Request failed";
-    details = error.status === 404 ? "The page you are looking for does not exist." : typeof error.data === "string" ? error.data : error.statusText || details;
+    message = error.status === 404 ? t("errors.notFoundTitle") : t("errors.requestFailed");
+    details =
+      error.status === 404
+        ? t("errors.notFoundText")
+        : typeof error.data === "string"
+          ? String(t(error.data as never, { defaultValue: error.data } as never))
+          : error.statusText || details;
   } else if (import.meta.env.DEV && error instanceof Error) {
     details = error.message;
     stack = error.stack;
@@ -108,10 +131,10 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
         <p className="mt-2 text-sm text-muted-foreground">{details}</p>
         <div className="mt-6 flex justify-center gap-2">
           <Link to="/" className={buttonClass("primary")}>
-            Go to dashboard
+            {t("errors.goToDashboard")}
           </Link>
           <button type="button" onClick={() => window.location.reload()} className={buttonClass("outline")}>
-            Reload
+            {t("common.reload")}
           </button>
         </div>
         {stack && <pre className="mt-6 max-h-64 overflow-auto rounded-lg bg-muted p-4 text-left text-xs">{stack}</pre>}

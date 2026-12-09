@@ -2,9 +2,11 @@ import { Link, useSearchParams } from "react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { buttonClass } from "./button";
 import { cn } from "./cn";
+import { useTranslation } from "react-i18next";
 
 export function Pagination({ page, pageSize, total }: { page: number; pageSize: number; total: number }) {
   const [params] = useSearchParams();
+  const { t } = useTranslation();
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const href = (p: number) => {
     const next = new URLSearchParams(params);
@@ -14,9 +16,9 @@ export function Pagination({ page, pageSize, total }: { page: number; pageSize: 
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
   return (
-    <nav className="flex items-center justify-between gap-4 px-1 py-3 text-[13px] text-muted-foreground" aria-label="Pagination">
+    <nav className="flex items-center justify-between gap-4 px-1 py-3 text-[13px] text-muted-foreground" aria-label={t("pagination.label")}>
       <span className="tabular">
-        {from}–{to} of {total}
+        {t("pagination.range", { from, to, total })}
       </span>
       <div className="flex items-center gap-1">
         <Link
@@ -25,7 +27,7 @@ export function Pagination({ page, pageSize, total }: { page: number; pageSize: 
           className={cn(buttonClass("outline", "sm"), page <= 1 && "pointer-events-none opacity-40")}
           preventScrollReset
         >
-          <ChevronLeft /> Prev
+          <ChevronLeft /> {t("pagination.prev")}
         </Link>
         <span className="tabular px-2">
           {page} / {pages}
@@ -36,7 +38,7 @@ export function Pagination({ page, pageSize, total }: { page: number; pageSize: 
           className={cn(buttonClass("outline", "sm"), page >= pages && "pointer-events-none opacity-40")}
           preventScrollReset
         >
-          Next <ChevronRight />
+          {t("pagination.next")} <ChevronRight />
         </Link>
       </div>
     </nav>

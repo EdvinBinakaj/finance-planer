@@ -3,7 +3,8 @@ import { Form, useFetcher, useLocation, useNavigate, useSearchParams } from "rea
 import { Bell, CalendarDays, LogOut, Menu, Monitor, Moon, Palette, Plus, Search, Settings, Sun, User } from "lucide-react";
 import { useAppData, useFormat } from "~/hooks/use-app-data";
 import { applyAppearance, type Appearance } from "~/lib/theme";
-import { parseISODate, relativeDays } from "~/lib/dates";
+import { parseISODate } from "~/lib/dates";
+import { useDateText, useMsg, useT } from "~/hooks/use-i18n";
 import { Button } from "../ui/button";
 import { Dropdown, DropdownItem, DropdownSeparator } from "../ui/dropdown";
 import { TransactionDialog } from "../forms/transaction-form";
@@ -32,6 +33,7 @@ export function Avatar({ name, email, url, size = 32 }: { name: string | null; e
 function ThemeToggle() {
   const { preferences } = useAppData();
   const fetcher = useFetcher();
+  const t = useT();
   const pending = fetcher.formData?.get("theme") as Appearance["theme"] | null;
   const mode = pending ?? preferences.appearance.theme;
   const next: Record<Appearance["theme"], Appearance["theme"]> = { light: "dark", dark: "system", system: "light" };
@@ -40,8 +42,8 @@ function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon"
-      aria-label={`Theme: ${mode}. Switch to ${next[mode]}`}
-      title={`Theme: ${mode}`}
+      aria-label={t("header.themeSwitch", { mode: t(`themeModes.${mode}`), next: t(`themeModes.${next[mode]}`) })}
+      title={t("header.theme", { mode: t(`themeModes.${mode}`) })}
       onClick={() => {
         const theme = next[mode];
         applyAppearance({ ...preferences.appearance, theme }); // instant
@@ -55,15 +57,17 @@ function ThemeToggle() {
 
 function Notifications() {
   const { notifications } = useAppData();
-  const { money } = useFormat();
+  const { money, relative } = useFormat();
+  const t = useT();
+  const msg = useMsg();
   const navigate = useNavigate();
   const count = notifications.length;
   return (
     <Dropdown
-      label="Notifications"
+      label={t("header.notifications")}
       className="w-[340px] p-0"
       trigger={(p) => (
-        <Button variant="ghost" size="icon" aria-label={`Notifications${count ? ` (${count})` : ""}`} {...p}>
+        <Button variant="ghost" size="icon" aria-label={count ? t("header.notificationsCount", { count }) : t("header.notifications")} {...p}>
           <span className="relative">
             <Bell />
             {count > 0 && (
@@ -78,11 +82,11 @@ function Notifications() {
       {(close) => (
         <div>
           <div className="border-b border-border px-4 py-3">
-            <p className="text-sm font-semibold">Notifications</p>
-            <p className="text-xs text-muted-foreground">Bills, budget alerts and upcoming deadlines</p>
+            <p className="text-sm font-semibold">{t("header.notifications")}</p>
+            <p className="text-xs text-muted-foreground">{t("header.notificationsHint")}</p>
           </div>
           {count === 0 ? (
-            <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">You're all caught up.</p>
+            <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">{t("header.allCaughtUp")}</p>
           ) : (
             <ul className="max-h-[360px] overflow-y-auto p-1">
               {notifications.map((n) => (
@@ -98,10 +102,10 @@ function Notifications() {
                   >
                     <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.tone === "danger" ? "bg-danger" : n.tone === "warning" ? "bg-warning" : "bg-primary")} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium text-foreground">{n.title}</span>
+                      <span className="block truncate text-[13px] font-medium text-foreground">{msg(n.title, n.params)}</span>
                       <span className="block text-xs text-muted-foreground">
-                        {n.kind === "bill" ? money(n.detail) : n.detail}
-                        {n.date && ` · ${relativeDays(n.date)}`}
+                        {n.detail ? msg(n.detail, { ...n.params, amount: n.amount ? money(n.amount) : "" }) : n.amount ? money(n.amount) : null}
+                        {n.date && ` · ${relative(n.date)}`}
                       </span>
                     </span>
                   </button>
@@ -121,12 +125,14 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const t = useT();
+  const dateText = useDateText();
   // Same input (loader's date) and explicit locale on server and client: no hydration mismatch.
-  const dateLabel = parseISODate(todayIso).toLocaleDateString(preferences.numberFormat, { weekday: "short", month: "short", day: "numeric" });
+  const dateLabel = dateText.weekdayDay(parseISODate(todayIso));
 
   return (
     <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-[color-mix(in_srgb,var(--background)_85%,transparent)] px-4 backdrop-blur-md sm:px-6 lg:px-8">
-      <Button variant="ghost" size="icon" className="lg:hidden" onClick={onOpenMobileNav} aria-label="Open navigation">
+      <Button variant="ghost" size="icon" className="lg:hidden" onClick={onOpenMobileNav} aria-label={t("nav.openNavigation")}>
         <Menu />
       </Button>
       <Form action="/search" method="get" role="search" className="relative max-w-md flex-1">
@@ -136,8 +142,8 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
           name="q"
           type="search"
           defaultValue={location.pathname === "/search" ? (params.get("q") ?? "") : ""}
-          placeholder="Search transactions, accounts, notes…"
-          aria-label="Search"
+          placeholder={t("header.searchPlaceholder")}
+          aria-label={t("header.search")}
           className="h-9 w-full rounded-lg border border-transparent bg-muted/70 pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:border-border focus:bg-card focus:outline-none focus:ring-3 focus:ring-[color-mix(in_srgb,var(--primary)_15%,transparent)]"
         />
       </Form>
@@ -147,14 +153,14 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
           <time dateTime={todayIso}>{dateLabel}</time>
         </span>
         <Button size="sm" onClick={() => setQuickAdd(true)} className="mr-1">
-          <Plus /> <span className="hidden sm:inline">Quick add</span>
+          <Plus /> <span className="hidden sm:inline">{t("header.quickAdd")}</span>
         </Button>
         <ThemeToggle />
         <Notifications />
         <Dropdown
-          label="Account menu"
+          label={t("header.accountMenu")}
           trigger={(p) => (
-            <button type="button" className="ml-1 rounded-full focus-visible:outline-2" aria-label="Open account menu" {...p}>
+            <button type="button" className="ml-1 rounded-full focus-visible:outline-2" aria-label={t("header.openAccountMenu")} {...p}>
               <Avatar name={profile.full_name} email={user.email} url={profile.avatar_url} />
             </button>
           )}
@@ -162,18 +168,18 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
           {(close) => (
             <>
               <div className="px-2.5 py-2">
-                <p className="truncate text-[13px] font-medium">{profile.full_name || "Your account"}</p>
+                <p className="truncate text-[13px] font-medium">{profile.full_name || t("header.yourAccount")}</p>
                 <p className="truncate text-xs text-muted-foreground">{user.email}</p>
               </div>
               <DropdownSeparator />
               <DropdownItem icon={<User />} onSelect={() => (close(), navigate("/settings"))}>
-                Profile
+                {t("settings.tabs.profile")}
               </DropdownItem>
               <DropdownItem icon={<Palette />} onSelect={() => (close(), navigate("/settings/appearance"))}>
-                Appearance
+                {t("settings.tabs.appearance")}
               </DropdownItem>
               <DropdownItem icon={<Settings />} onSelect={() => (close(), navigate("/settings/preferences"))}>
-                Preferences
+                {t("settings.tabs.preferences")}
               </DropdownItem>
               <DropdownSeparator />
               <Form method="post" action="/logout">
@@ -182,7 +188,7 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
                   role="menuitem"
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-danger hover:bg-muted focus:bg-muted focus:outline-none"
                 >
-                  <LogOut className="size-4" /> Sign out
+                  <LogOut className="size-4" /> {t("auth.signOut")}
                 </button>
               </Form>
             </>

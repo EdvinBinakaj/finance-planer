@@ -24,16 +24,11 @@ import { Badge } from "~/components/ui/badge";
 import { CategoryBadge } from "~/components/finance";
 import { BarsChart } from "~/components/charts";
 import { cn } from "~/components/ui/cn";
+import { useT } from "~/hooks/use-i18n";
+import { pageTitle } from "~/lib/meta";
 
-export const meta: Route.MetaFunction = () => [{ title: "Budgets — Ledgerly" }];
+export const meta: Route.MetaFunction = ({ matches }) => pageTitle(matches, "nav.budgets");
 
-const PERIOD_LABEL: Record<(typeof BUDGET_PERIODS)[number], string> = {
-  weekly: "Weekly",
-  monthly: "Monthly",
-  quarterly: "Quarterly",
-  yearly: "Yearly",
-  custom: "Custom",
-};
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const supabase = getSupabase(context);
@@ -73,27 +68,28 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (intent === "create") {
       const { error } = await supabase.from("budgets").insert({ ...values, user_id: user.id });
       if (error) return failDb(error, intent);
-      return ok("Budget created", { intent });
+      return ok("budgets.msg.created", { intent });
     }
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid budget");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.from("budgets").update(values).eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Budget updated", { intent });
+    return ok("budgets.msg.updated", { intent });
   }
   if (intent === "delete") {
     const id = uuid.safeParse(form.get("id"));
-    if (!id.success) return fail("Invalid budget");
+    if (!id.success) return fail("errors.notFound");
     const { error } = await supabase.from("budgets").delete().eq("id", id.data);
     if (error) return failDb(error, intent);
-    return ok("Budget deleted", { intent });
+    return ok("budgets.msg.deleted", { intent });
   }
-  throw data("Unknown action", { status: 400 });
+  throw data("errors.unknownAction", { status: 400 });
 }
 
 function BudgetDialog({ open, onClose, budget }: { open: boolean; onClose: () => void; budget?: BudgetRow | null }) {
   const { categories, profile } = useAppData();
   const fetcher = useFetcher();
+  const t = useT();
   useFetcherToast(fetcher, () => onClose());
   const errors = fieldErrors(fetcher.data);
   const [period, setPeriod] = useState<string>(budget?.period ?? "monthly");
@@ -102,15 +98,15 @@ function BudgetDialog({ open, onClose, budget }: { open: boolean; onClose: () =>
     <Dialog
       open={open}
       onClose={onClose}
-      title={editing ? "Edit budget" : "New budget"}
-      description={`Spending is calculated from your expense transactions in ${profile.currency}.`}
+      title={editing ? t("budgets.editTitle") : t("budgets.newTitle")}
+      description={t("budgets.formText", { currency: profile.currency })}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button type="submit" form="budget-form" loading={fetcher.state !== "idle"}>
-            {editing ? "Save changes" : "Create budget"}
+            {editing ? t("common.saveChanges") : t("budgets.create")}
           </Button>
         </>
       }
@@ -118,13 +114,13 @@ function BudgetDialog({ open, onClose, budget }: { open: boolean; onClose: () =>
       <fetcher.Form id="budget-form" method="post" className="grid gap-4 sm:grid-cols-2" noValidate>
         <input type="hidden" name="intent" value={editing ? "update" : "create"} />
         {editing && <input type="hidden" name="id" value={budget.id} />}
-        <Field label="Name" error={errors.name} className="sm:col-span-2">
-          {(p) => <Input {...p} name="name" defaultValue={budget?.name} placeholder="e.g. Groceries" autoFocus />}
+        <Field label={t("common.name")} error={errors.name} className="sm:col-span-2">
+          {(p) => <Input {...p} name="name" defaultValue={budget?.name} placeholder={t("budgets.namePlaceholder")} autoFocus />}
         </Field>
-        <Field label="Category" error={errors.category_id} hint="Leave empty to budget all expenses.">
+        <Field label={t("common.category")} error={errors.category_id} hint={t("budgets.categoryHint")}>
           {(p) => (
             <Select {...p} name="category_id" defaultValue={budget?.category_id ?? ""}>
-              <option value="">All expenses</option>
+              <option value="">{t("budgets.allExpenses")}</option>
               {categories
                 .filter((c) => c.type === "expense")
                 .map((c) => (
@@ -135,28 +131,28 @@ function BudgetDialog({ open, onClose, budget }: { open: boolean; onClose: () =>
             </Select>
           )}
         </Field>
-        <Field label={`Amount (${profile.currency})`} error={errors.amount}>
+        <Field label={t("transactions.form.amountIn", { currency: profile.currency })} error={errors.amount}>
           {(p) => <Input {...p} name="amount" inputMode="decimal" className="tabular" defaultValue={budget ? toMoneyString(budget.amount) : ""} placeholder="0.00" />}
         </Field>
-        <Field label="Period" error={errors.period}>
+        <Field label={t("common.period")} error={errors.period}>
           {(p) => (
             <Select {...p} name="period" value={period} onChange={(e) => setPeriod(e.target.value)}>
               {BUDGET_PERIODS.map((v) => (
                 <option key={v} value={v}>
-                  {PERIOD_LABEL[v]}
+                  {t(`frequencies.${v}`)}
                 </option>
               ))}
             </Select>
           )}
         </Field>
-        <Field label="Alert at (%)" error={errors.alert_percentage}>
+        <Field label={t("budgets.alertAt")} error={errors.alert_percentage}>
           {(p) => <Input {...p} name="alert_percentage" type="number" min={1} max={100} defaultValue={budget?.alert_percentage ?? 80} />}
         </Field>
-        <Field label="Start date" error={errors.start_date}>
+        <Field label={t("common.startDate")} error={errors.start_date}>
           {(p) => <Input {...p} type="date" name="start_date" defaultValue={budget?.start_date ?? startOfMonth(today())} />}
         </Field>
         {period === "custom" && (
-          <Field label="End date" error={errors.end_date}>
+          <Field label={t("common.endDate")} error={errors.end_date}>
             {(p) => <Input {...p} type="date" name="end_date" defaultValue={budget?.end_date ?? ""} />}
           </Field>
         )}
@@ -169,6 +165,7 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
   const { budgets, history, historyId } = loaderData;
   const { categories } = useAppData();
   const { money, date } = useFormat();
+  const t = useT();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
@@ -183,22 +180,22 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
   return (
     <>
       <PageHeader
-        title="Budgets"
-        description="Spending limits per period, tracked against your actual expenses."
+        title={t("nav.budgets")}
+        description={t("budgets.description")}
         actions={
           <Button onClick={() => setCreating(true)}>
-            <Plus /> New budget
+            <Plus /> {t("budgets.new")}
           </Button>
         }
       />
       {budgets.length > 0 && (
         <div className="mb-4 grid gap-4 sm:grid-cols-3">
-          <StatCard label="Budgeted (current periods)" value={money(totalBudget)} />
-          <StatCard label="Spent" value={money(totalSpent)} footer={<span>{Math.round(percent(totalSpent, totalBudget))}% of total</span>} />
+          <StatCard label={t("budgets.budgeted")} value={money(totalBudget)} />
+          <StatCard label={t("dashboard.spent")} value={money(totalSpent)} footer={<span>{t("budgets.ofTotal", { pct: Math.round(percent(totalSpent, totalBudget)) })}</span>} />
           <StatCard
-            label="Remaining"
+            label={t("budgets.remaining")}
             value={<span className={totalBudget.minus(totalSpent).isNegative() ? "text-danger" : ""}>{money(totalBudget.minus(totalSpent))}</span>}
-            footer={over ? <span className="text-danger">{over} over budget</span> : <span>All within limits</span>}
+            footer={over ? <span className="text-danger">{t("budgets.overCount", { count: over })}</span> : <span>{t("budgets.allWithin")}</span>}
           />
         </div>
       )}
@@ -206,11 +203,11 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
         <Card>
           <EmptyState
             icon={Target}
-            title="No budgets yet"
-            description="Set a weekly, monthly, quarterly or yearly limit for a category, or for all your spending."
+            title={t("budgets.empty")}
+            description={t("budgets.emptyText")}
             action={
               <Button onClick={() => setCreating(true)}>
-                <Plus /> New budget
+                <Plus /> {t("budgets.new")}
               </Button>
             }
           />
@@ -227,13 +224,13 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold">{b.name}</p>
                     <div className="mt-1 flex items-center gap-2">
-                      {b.category_id ? <CategoryBadge category={catById.get(b.category_id)} /> : <span className="text-[13px] text-muted-foreground">All expenses</span>}
+                      {b.category_id ? <CategoryBadge category={catById.get(b.category_id)} /> : <span className="text-[13px] text-muted-foreground">{t("budgets.allExpenses")}</span>}
                     </div>
                   </div>
                   <Dropdown
-                    label={`${b.name} actions`}
+                    label={t("common.actionsFor", { name: b.name })}
                     trigger={(p) => (
-                      <Button variant="ghost" size="icon-sm" aria-label={`${b.name} actions`} {...p}>
+                      <Button variant="ghost" size="icon-sm" aria-label={t("common.actionsFor", { name: b.name })} {...p}>
                         <MoreHorizontal />
                       </Button>
                     )}
@@ -241,14 +238,14 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
                     {(close) => (
                       <>
                         <DropdownItem icon={<Pencil />} onSelect={() => (close(), setEditing(b))}>
-                          Edit
+                          {t("common.edit")}
                         </DropdownItem>
                         <DropdownItem icon={<History />} onSelect={() => (close(), navigate(`?history=${b.id}`, { preventScrollReset: true }))}>
-                          View history
+                          {t("budgets.viewHistory")}
                         </DropdownItem>
                         <DropdownSeparator />
                         <DropdownItem danger icon={<Trash2 />} onSelect={() => (close(), setDeleting(b.id))}>
-                          Delete
+                          {t("common.delete")}
                         </DropdownItem>
                       </>
                     )}
@@ -257,25 +254,25 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
                 <div>
                   <div className="flex items-baseline justify-between">
                     <span className="tabular text-xl font-semibold tracking-tight">{money(b.spent)}</span>
-                    <span className="tabular text-[13px] text-muted-foreground">of {money(b.amount)}</span>
+                    <span className="tabular text-[13px] text-muted-foreground">{t("budgets.ofAmount", { amount: money(b.amount) })}</span>
                   </div>
-                  <Progress value={pct} tone={state} className="mt-2" label={`${b.name} budget used`} />
+                  <Progress value={pct} tone={state} className="mt-2" label={t("budgets.usedLabel", { name: b.name })} />
                   <div className="mt-2 flex items-center justify-between text-xs">
                     <span className={cn("tabular font-medium", remaining.isNegative() ? "text-danger" : "text-muted-foreground")}>
-                      {remaining.isNegative() ? `${money(remaining.abs())} over` : `${money(remaining)} left`}
+                      {remaining.isNegative() ? t("budgets.over", { amount: money(remaining.abs()) }) : t("budgets.left", { amount: money(remaining) })}
                     </span>
                     <span className="tabular text-muted-foreground">{Math.round(pct)}%</span>
                   </div>
                 </div>
                 <div className="mt-auto flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1.5">
-                    <Badge>{PERIOD_LABEL[b.period]}</Badge>
+                    <Badge>{t(`frequencies.${b.period}`)}</Badge>
                     {b.window_start && `${date(b.window_start)} – ${date(b.window_end)}`}
                   </span>
                   {state !== "primary" && (
                     <span className={cn("flex items-center gap-1 font-medium", state === "danger" ? "text-danger" : "text-warning")}>
                       <AlertTriangle className="size-3.5" aria-hidden />
-                      {state === "danger" ? "Exceeded" : "Near limit"}
+                      {state === "danger" ? t("budgets.exceeded") : t("budgets.nearLimit")}
                     </span>
                   )}
                 </div>
@@ -290,8 +287,8 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
       <ConfirmAction
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete budget?"
-        description="The budget is removed. Your transactions are not affected."
+        title={t("budgets.deleteTitle")}
+        description={t("budgets.deleteText")}
         fields={{ intent: "delete", id: deleting ?? "" }}
       />
       <Dialog
@@ -301,8 +298,8 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
           n.delete("history");
           navigate(`?${n}`, { preventScrollReset: true, replace: true });
         }}
-        title={`${historyBudget?.name ?? "Budget"} — history`}
-        description="Spending in recent periods compared with the budget"
+        title={t("budgets.historyTitle", { name: historyBudget?.name ?? "" })}
+        description={t("budgets.historyText")}
         size="lg"
       >
         {history && history.length > 0 ? (
@@ -311,8 +308,8 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
               data={history.map((h) => ({ period: h.window_start, spent: toChartNumber(h.spent), budget: toChartNumber(h.budget_amount) }))}
               xKey="period"
               series={[
-                { key: "spent", name: "Spent" },
-                { key: "budget", name: "Budget", color: "var(--muted-foreground)" },
+                { key: "spent", name: t("dashboard.spent") },
+                { key: "budget", name: t("budgets.budget"), color: "var(--muted-foreground)" },
               ]}
               format={(v) => money(v)}
               compactFormat={(v) => money(v, undefined, { compact: true })}
@@ -321,10 +318,10 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
             <table className="mt-4 w-full text-[13px]">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr>
-                  <th className="py-1.5 font-medium">Period</th>
-                  <th className="py-1.5 text-right font-medium">Spent</th>
-                  <th className="py-1.5 text-right font-medium">Budget</th>
-                  <th className="py-1.5 text-right font-medium">Used</th>
+                  <th className="py-1.5 font-medium">{t("common.period")}</th>
+                  <th className="py-1.5 text-right font-medium">{t("dashboard.spent")}</th>
+                  <th className="py-1.5 text-right font-medium">{t("budgets.budget")}</th>
+                  <th className="py-1.5 text-right font-medium">{t("budgets.used")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -342,7 +339,7 @@ export default function Budgets({ loaderData }: Route.ComponentProps) {
             </table>
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">No history available.</p>
+          <p className="text-sm text-muted-foreground">{t("budgets.noHistory")}</p>
         )}
       </Dialog>
     </>

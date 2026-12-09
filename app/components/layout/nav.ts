@@ -15,34 +15,36 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean };
+/** Labels are translation keys under "nav". */
+export type NavKey = "dashboard" | "transactions" | "accounts" | "budgets" | "recurring" | "savings" | "debts" | "planning" | "assets" | "netWorth" | "reports" | "notes" | "settings";
+export type NavItem = { to: string; label: NavKey; icon: LucideIcon; end?: boolean };
 
-export const NAV_SECTIONS: { label?: string; items: NavItem[] }[] = [
+export const NAV_SECTIONS: { label?: "plan" | "wealth"; items: NavItem[] }[] = [
   {
     items: [
-      { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-      { to: "/transactions", label: "Transactions", icon: ArrowLeftRight },
-      { to: "/accounts", label: "Accounts", icon: Wallet },
+      { to: "/", label: "dashboard", icon: LayoutDashboard, end: true },
+      { to: "/transactions", label: "transactions", icon: ArrowLeftRight },
+      { to: "/accounts", label: "accounts", icon: Wallet },
     ],
   },
   {
-    label: "Plan",
+    label: "plan",
     items: [
-      { to: "/budgets", label: "Budgets", icon: Target },
-      { to: "/recurring", label: "Recurring Payments", icon: Repeat },
-      { to: "/savings", label: "Savings Goals", icon: PiggyBank },
-      { to: "/debts", label: "Debts & Loans", icon: CreditCard },
-      { to: "/planning", label: "Financial Planning", icon: LineChart },
+      { to: "/budgets", label: "budgets", icon: Target },
+      { to: "/recurring", label: "recurring", icon: Repeat },
+      { to: "/savings", label: "savings", icon: PiggyBank },
+      { to: "/debts", label: "debts", icon: CreditCard },
+      { to: "/planning", label: "planning", icon: LineChart },
     ],
   },
   {
-    label: "Wealth",
+    label: "wealth",
     items: [
-      { to: "/assets", label: "Assets", icon: Gem },
-      { to: "/net-worth", label: "Net Worth", icon: Landmark },
-      { to: "/reports", label: "Reports & Analytics", icon: BarChart3 },
-      { to: "/notes", label: "Financial Notes", icon: NotebookPen },
+      { to: "/assets", label: "assets", icon: Gem },
+      { to: "/net-worth", label: "netWorth", icon: Landmark },
+      { to: "/reports", label: "reports", icon: BarChart3 },
+      { to: "/notes", label: "notes", icon: NotebookPen },
     ],
   },
-  { items: [{ to: "/settings", label: "Settings", icon: Settings }] },
+  { items: [{ to: "/settings", label: "settings", icon: Settings }] },
 ];

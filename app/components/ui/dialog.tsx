@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "./cn";
+import { useTranslation } from "react-i18next";
 
 /**
  * Accessible modal built on a portal: focus is moved in and restored,
@@ -25,6 +26,7 @@ export function Dialog({
   size?: "sm" | "md" | "lg" | "xl";
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -93,7 +95,7 @@ export function Dialog({
             data-dialog-close
             onClick={onClose}
             className="-mr-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            aria-label="Close dialog"
+            aria-label={t("common.closeDialog")}
           >
             <X className="size-4" />
           </button>
